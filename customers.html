@@ -123,20 +123,52 @@
         }
         .form-section-title i { color: var(--porc-accent); }
 
-        /* ── Geçmiş notlar textarea (yapı korundu) ── */
-        .history-row { display: grid; grid-template-columns: 160px 1fr 40px; gap: 0.5rem; align-items: start; }
-        .history-row input[type="date"] { height: 38px; }
-        .history-row textarea {
-            height: auto; min-height: 58px; max-height: 160px;
-            padding: 9px 12px; resize: vertical; line-height: 1.4;
-            overflow-y: auto !important;
+        /* ── Geçmiş notlar: okunabilir kart + yerinde düzenleme ── */
+        .note-card {
+            border: 1px solid var(--porc-border); border-radius: 10px;
+            background: var(--surface, #fff); overflow: hidden;
         }
-        .btn-remove-note {
-            height: 38px; display:flex; align-items:center; justify-content:center;
-            border:1px solid var(--porc-border); border-radius:6px; color: var(--danger, #9F3D3D);
-            background: var(--porc-surface); cursor:pointer; transition: all .15s;
+        .note-card.is-editing { border-color: var(--porc-accent); box-shadow: 0 0 0 3px rgba(45,74,62,0.08); }
+        .note-head {
+            display: flex; align-items: center; gap: 8px;
+            padding: 7px 10px 7px 12px; background: var(--porc-surface);
+            border-bottom: 1px solid var(--porc-border);
         }
-        .btn-remove-note:hover { background:#FCEAEA; border-color:#E8C9C9; }
+        .note-date {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: 0.75rem; font-weight: 700; color: var(--porc-ink);
+            font-variant-numeric: tabular-nums;
+        }
+        .note-date i { color: var(--porc-accent); font-size: 0.7rem; }
+        .note-date.is-empty { color: var(--porc-ink-3); font-weight: 600; }
+        .note-actions { margin-left: auto; display: flex; gap: 4px; }
+        .note-btn {
+            height: 28px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px;
+            border: 1px solid transparent; border-radius: 6px; background: transparent;
+            font-size: 0.72rem; font-weight: 600; color: var(--porc-ink-2); cursor: pointer; transition: all .15s;
+        }
+        .note-btn:hover { background: var(--surface, #fff); border-color: var(--porc-border); color: var(--porc-accent); }
+        .note-btn.danger:hover { background: #FCEAEA; border-color: #E8C9C9; color: var(--danger, #9F3D3D); }
+        .note-btn.primary { background: var(--porc-accent); color: #fff; }
+        .note-btn.primary:hover { filter: brightness(1.1); color: #fff; }
+        .note-body {
+            padding: 10px 12px 12px; font-size: 0.85rem; line-height: 1.6;
+            color: var(--porc-ink); white-space: pre-wrap; overflow-wrap: anywhere;
+        }
+        .note-body.is-empty { color: var(--porc-ink-3); font-style: italic; }
+        .note-edit { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+        .note-edit input[type="date"] { height: 36px; max-width: 180px; }
+        .note-edit textarea {
+            min-height: 96px; padding: 9px 12px; resize: vertical; line-height: 1.55;
+            font-size: 0.85rem; overflow-y: hidden;
+        }
+        .note-count {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px;
+            border-radius: 9px; font-size: 0.65rem; font-weight: 700;
+            background: var(--porc-surface); border: 1px solid var(--porc-border); color: var(--porc-ink-2);
+        }
+        .note-count:empty { display: none; }
 
         /* ── Etiketler ── */
         .page-title { color: var(--porc-ink) !important; }
@@ -236,7 +268,7 @@
             <div class="flex items-center gap-1 border-b mb-5" style="border-color:var(--porc-border);flex-shrink:0;">
                 <div class="tab-btn tab-active" data-tab="tab-general"><i class="fa-solid fa-building mr-1.5"></i>Genel Bilgiler</div>
                 <div class="tab-btn" data-tab="tab-commercial"><i class="fa-solid fa-file-invoice-dollar mr-1.5"></i>Ticari &amp; Risk</div>
-                <div class="tab-btn" data-tab="tab-history"><i class="fa-solid fa-clock-rotate-left mr-1.5"></i>Geçmiş Notlar</div>
+                <div class="tab-btn" data-tab="tab-history"><i class="fa-solid fa-clock-rotate-left mr-1.5"></i>Geçmiş Notlar<span id="history-count" class="note-count"></span></div>
             </div>
 
             <form id="customer-form" class="space-y-5">
@@ -485,11 +517,13 @@
 
                 <!-- ═══ SEKME 3: GEÇMİŞ NOTLAR ═══ -->
                 <div id="tab-history" class="tab-panel space-y-3">
-                    <div class="form-section-title"><i class="fa-solid fa-clock-rotate-left"></i> Geçmiş (Tarih &amp; Not)</div>
-                    <div id="history-rows" class="space-y-2"></div>
-                    <button type="button" id="btn-add-note" class="mt-2 px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer" style="background:var(--porc-surface);border:1px solid var(--porc-border);color:var(--porc-accent);">
-                        <i class="fa-solid fa-plus"></i> Yeni Not Ekle
-                    </button>
+                    <div class="form-section-title" style="justify-content:space-between;">
+                        <span class="flex items-center gap-2"><i class="fa-solid fa-clock-rotate-left"></i> Geçmiş (en yeni üstte)</span>
+                        <button type="button" id="btn-add-note" data-requires-edit class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer" style="background:var(--porc-surface);border:1px solid var(--porc-border);color:var(--porc-accent);text-transform:none;letter-spacing:0;">
+                            <i class="fa-solid fa-plus"></i> Yeni Not Ekle
+                        </button>
+                    </div>
+                    <div id="history-rows" class="space-y-3"></div>
                 </div>
 
                 </div><!-- /.modal-scroll-body -->

@@ -27,6 +27,8 @@ import { getRegion, parseHistoryNotes } from './utils/customerHelpers.js';
 let globalCustomers = [];
 // Dinamik geçmiş notları (array of objects): [{ date, note }]
 let historyNotes = [];
+// Düzenleme modunda açık olan notların historyNotes indeksleri
+let editingNotes = new Set();
 let ctx = null;
 // "Müşteri Sorumlusu" görünen ad -> app_users.id eşlemesi (call-rotation modülü için)
 let accountOwnerMap = {};
@@ -291,6 +293,7 @@ function openModalForCreate() {
     document.getElementById('acquisition_source').value = 'Diğer';
     document.getElementById('region').value = '';
     historyNotes = [];
+    editingNotes = new Set();
     renderHistoryRows();
     document.getElementById('modal-title').innerHTML = `<i class="fa-solid fa-user-plus" style="color:var(--porc-accent);"></i> Yeni Müşteri Kaydı`;
     document.getElementById('btn-delete-customer').classList.add('hidden');
@@ -339,6 +342,7 @@ function openModalForEdit(id) {
 
     // Dinamik geçmiş notları yükle
     historyNotes = parseHistoryNotes(customer.history_notes);
+    editingNotes = new Set();
     renderHistoryRows();
 
     document.getElementById('modal-title').innerHTML = `<i class="fa-solid fa-pen-to-square" style="color:#B26B33;"></i> Müşteri Kaydını Düzenle`;
@@ -354,56 +358,108 @@ function closeModal() {
 // ════════════════════════════════════════════════════════════════
 //  DİNAMİK GEÇMİŞ NOTLARI
 // ════════════════════════════════════════════════════════════════
+// Notlar okuma modunda kart olarak gösterilir (tam metin, satır sonları korunur);
+// "Düzenle" ile yalnızca o kart düzenleme moduna geçer. Görünüm en yeni üstte sıralanır,
+// historyNotes dizisinin kendi sırası değişmez (kayıtta aynen yazılır).
 function renderHistoryRows() {
     const wrap = document.getElementById('history-rows');
+    const countEl = document.getElementById('history-count');
+    const filled = historyNotes.filter(n => (n.date && n.date.trim()) || (n.note && n.note.trim())).length;
+    if (countEl) countEl.textContent = filled ? String(filled) : '';
     wrap.innerHTML = '';
     if (historyNotes.length === 0) {
         wrap.innerHTML = `<p class="text-xs" style="color:var(--porc-ink-3);">Henüz not eklenmedi. "Yeni Not Ekle" ile başlayın.</p>`;
         return;
     }
-    historyNotes.forEach((item, idx) => {
-        const row = document.createElement('div');
-        row.className = 'history-row';
-        row.innerHTML = `
-            <input type="date" data-idx="${idx}" data-field="date" value="${escapeAttr(item.date || '')}">
-            <textarea data-idx="${idx}" data-field="note" rows="2" placeholder="Not">${escapeHtml(item.note || '')}</textarea>
-            <button type="button" class="btn-remove-note" data-idx="${idx}" title="Satırı sil">
-                <i class="fa-solid fa-trash-can text-xs"></i>
-            </button>
-        `;
-        wrap.appendChild(row);
+
+    const editable = canEdit(ctx, 'customers');
+    // Tarihe göre azalan; tarihsizler en üstte (yeni eklenmiş olabilir)
+    const order = historyNotes.map((_, i) => i).sort((a, b) => {
+        const da = historyNotes[a].date || '9999-12-31';
+        const db = historyNotes[b].date || '9999-12-31';
+        return da === db ? b - a : db.localeCompare(da);
     });
 
-    // Değişiklikleri diziye yansıt + textarea auto-grow
-    wrap.querySelectorAll('input, textarea').forEach(inp => {
-        if (inp.tagName === 'TEXTAREA') autoGrow(inp); // ilk açılışta yüksekliği ayarla
+    order.forEach(idx => {
+        const item = historyNotes[idx];
+        const isEditing = editingNotes.has(idx);
+        const card = document.createElement('div');
+        card.className = 'note-card' + (isEditing ? ' is-editing' : '');
+        const dateLabel = item.date ? formatNoteDate(item.date) : 'Tarihsiz';
+        const actions = !editable ? '' : isEditing
+            ? `<button type="button" class="note-btn primary" data-act="done" data-idx="${idx}"><i class="fa-solid fa-check"></i> Tamam</button>
+               <button type="button" class="note-btn danger" data-act="remove" data-idx="${idx}" title="Notu sil"><i class="fa-solid fa-trash-can"></i></button>`
+            : `<button type="button" class="note-btn" data-act="edit" data-idx="${idx}"><i class="fa-solid fa-pen"></i> Düzenle</button>
+               <button type="button" class="note-btn danger" data-act="remove" data-idx="${idx}" title="Notu sil"><i class="fa-solid fa-trash-can"></i></button>`;
+        const body = isEditing
+            ? `<div class="note-edit">
+                   <input type="date" data-idx="${idx}" data-field="date" value="${escapeAttr(item.date || '')}">
+                   <textarea data-idx="${idx}" data-field="note" placeholder="Görüşme notu… (Enter ile yeni satır)">${escapeHtml(item.note || '')}</textarea>
+               </div>`
+            : `<div class="note-body${item.note ? '' : ' is-empty'}">${item.note ? escapeHtml(item.note) : 'Boş not'}</div>`;
+        card.innerHTML = `
+            <div class="note-head">
+                <span class="note-date${item.date ? '' : ' is-empty'}"><i class="fa-regular fa-calendar"></i>${escapeHtml(dateLabel)}</span>
+                <span class="note-actions">${actions}</span>
+            </div>
+            ${body}`;
+        wrap.appendChild(card);
+    });
+
+    // Düzenleme alanlarındaki değişiklikleri diziye yansıt + textarea auto-grow
+    wrap.querySelectorAll('.note-edit input, .note-edit textarea').forEach(inp => {
+        if (inp.tagName === 'TEXTAREA') autoGrow(inp);
         inp.addEventListener('input', (e) => {
             const i = +e.target.getAttribute('data-idx');
-            const f = e.target.getAttribute('data-field');
-            historyNotes[i][f] = e.target.value;
+            historyNotes[i][e.target.getAttribute('data-field')] = e.target.value;
             if (e.target.tagName === 'TEXTAREA') autoGrow(e.target);
         });
     });
-    wrap.querySelectorAll('.btn-remove-note').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            historyNotes.splice(+e.currentTarget.getAttribute('data-idx'), 1);
+    wrap.querySelectorAll('.note-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            const i = +e.currentTarget.getAttribute('data-idx');
+            const act = e.currentTarget.getAttribute('data-act');
+            if (act === 'edit') editingNotes.add(i);
+            if (act === 'done') editingNotes.delete(i);
+            if (act === 'remove') {
+                const n = historyNotes[i];
+                if ((n.note || '').trim()) {
+                    const ok = await showConfirmDialog('Bu not silinsin mi? (Değişiklik "Kaydet" ile kalıcı olur.)', { variant: 'danger', title: 'Notu Sil', confirmText: 'Sil' });
+                    if (!ok) return;
+                }
+                historyNotes.splice(i, 1);
+                // Silinen indeksten sonrakiler bir kayar
+                editingNotes = new Set([...editingNotes].filter(x => x !== i).map(x => (x > i ? x - 1 : x)));
+            }
             renderHistoryRows();
+            if (act === 'edit') wrap.querySelector(`.note-edit textarea[data-idx="${i}"]`)?.focus();
         });
     });
 }
 
-// Textarea'yı içeriğe göre dikey büyüt (max 160px, sonrası scroll)
+// "2026-11-05" → "05.11.2026 · Perşembe"
+function formatNoteDate(iso) {
+    const d = new Date(iso + 'T00:00:00');
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        + ' · ' + d.toLocaleDateString('tr-TR', { weekday: 'long' });
+}
+
+// Textarea'yı içeriğe göre dikey büyüt (uzun notlarda 420px'ten sonra scroll)
 function autoGrow(el) {
-    const MAX = 160;
-    el.style.height = 'auto';
-    const target = Math.max(58, el.scrollHeight);
-    el.style.height = Math.min(target, MAX) + 'px';
-    el.style.overflowY = target > MAX ? 'auto' : 'hidden';
+    const MAX = 420;
+    // theme.css textarea yüksekliğini !important ile sabitliyor; aynı öncelikle ez
+    el.style.setProperty('height', 'auto', 'important');
+    const target = Math.max(96, el.scrollHeight + 2);
+    el.style.setProperty('height', Math.min(target, MAX) + 'px', 'important');
+    el.style.setProperty('overflow-y', target > MAX ? 'auto' : 'hidden', 'important');
 }
 
 function addHistoryRow() {
-    historyNotes.push({ date: '', note: '' });
+    historyNotes.push({ date: new Date().toISOString().slice(0, 10), note: '' });
+    editingNotes.add(historyNotes.length - 1);
     renderHistoryRows();
+    document.querySelector(`#history-rows .note-edit textarea[data-idx="${historyNotes.length - 1}"]`)?.focus();
 }
 
 // ════════════════════════════════════════════════════════════════
