@@ -12,7 +12,7 @@ import { showAlertDialog, showConfirmDialog, showPromptDialog } from './utils/di
 import { logChange } from './utils/auditLog.js';
 import {
     todayIso, addDays, daysBetween, round2, buildReceivables, sumByCurrency, eximbankInfo, agingBucket,
-    isCancelled, installmentStatus, AGING_BUCKETS, EXIMBANK_WARN_DAYS, termDays,
+    isCancelled, isFreeShipment, isShipped, installmentStatus, AGING_BUCKETS, EXIMBANK_WARN_DAYS, termDays,
 } from './utils/receivables.js';
 
 const MODULE = 'payments';
@@ -246,6 +246,7 @@ function splitManualTracking() {
 
 function renderAll() {
     renderDashboard();
+    renderInvoices();
     renderOpen();
     renderPayments();
     renderCheques();
@@ -276,6 +277,7 @@ const F = {
     paySearch: '', payFrom: '', payTo: '', payShowOpening: false, payExpanded: new Set(),
     manSearch: '', manExpanded: new Set(),
     chqSearch: '', chqStatus: 'active',
+    invSearch: '', invYear: '', invSeries: '', invCurrency: '', invStatus: '',
 };
 
 function initFilters() {
@@ -285,7 +287,13 @@ function initFilters() {
     on('open-kind', 'change', e => { F.openKind = e.target.value; renderOpen(); });
     chipGroup('open-bucket', v => { F.openBucket = v; renderOpen(); });
     on('open-sort', 'change', e => { F.openSort = e.target.value; renderOpen(); });
+    on('open-jump-pending', 'click', () => document.getElementById('pending-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     on('man-search', 'input', e => { F.manSearch = e.target.value.toLocaleLowerCase('tr-TR'); renderManual(); });
+    on('inv-search', 'input', e => { F.invSearch = norm(e.target.value.trim()); renderInvoices(); });
+    on('inv-year', 'change', e => { F.invYear = e.target.value; renderInvoices(); });
+    on('inv-series-filter', 'change', e => { F.invSeries = e.target.value; renderInvoices(); });
+    on('inv-currency', 'change', e => { F.invCurrency = e.target.value; renderInvoices(); });
+    chipGroup('inv-status', v => { F.invStatus = v; renderInvoices(); });
     on('chq-search', 'input', e => { F.chqSearch = norm(e.target.value.trim()); renderCheques(); });
     chipGroup('chq-status', v => { F.chqStatus = v; renderCheques(); });
 
@@ -324,10 +332,24 @@ function initFilters() {
         if (act === 'allocate') openPaymentModal({ payment: S.payments.find(p => p.id === id) });
         if (act === 'del-pay')  deletePayment(id);
         if (act === 'goto-open') { window.__showPaymentsTab('open'); }
+        if (act === 'goto-tab') {
+            window.__showPaymentsTab(id === 'pending' ? 'open' : id);
+            if (id === 'pending') document.getElementById('pending-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            else window.scrollTo(0, 0);
+        }
+        if (act === 'open-cust') {
+            const inp = document.getElementById('open-search');
+            if (inp) inp.value = id;
+            F.openSearch = norm(id);
+            renderOpen();
+            window.__showPaymentsTab('open');
+            window.scrollTo(0, 0);
+        }
         if (act === 'to-manual')   moveToManual(findItem(key));
         if (act === 'from-manual') moveFromManual(id);
         if (act === 'plan')        openPlanModal(id);
         if (act === 'invoices')    openInvoiceModal(id);
+        if (act === 'inv-series')  { F.invSeries = F.invSeries === id ? '' : id; renderInvoices(); }
         if (act === 'edit-note')   editManualNote(id);
         if (act === 'toggle-cust') { F.payExpanded.has(id) ? F.payExpanded.delete(id) : F.payExpanded.add(id); renderPayments(); }
         if (act === 'date-pay')    { closeModal('payment-modal'); openDateModal(id); }
@@ -382,18 +404,22 @@ function renderDashboard() {
         ? ` · ${monthRefunds.length} iade ` + Object.entries(sumByCurrency(monthRefunds, 'amount')).map(([c, v]) => money(-v, c)).join(', ')
         : '';
 
+    // Bu ay kesilen yurtdışı faturalar (IHR) — yurtiçi faturalar yurtiçi departmanının, burada sayılmaz.
+    const invRows = invoiceRows();
+    const monthInv = invRows.filter(r => r.kind === 'invoice' && r.group === 'yd' && (r.date || '') >= monthStart && (r.date || '') <= TODAY);
+
     // Panel detay penceresi (openKpiModal) aynı listeleri kullanır.
     S.kpi = { open: live, overdue, upcoming, month: monthMoves, pending: S.openPending };
 
-    const kpi = (id, title, icon, color, body, sub, accent = '', more = 'Siparişleri göster →') => `
-        <div class="kpi-card ${accent}" data-kpi="${id}" title="Detay için tıklayın">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+    const kpi = (id, title, icon, color, body, sub, accent = '', more = 'Detay için tıklayın') => `
+        <div class="kpi-card ${accent}" data-kpi="${id}" title="${esc(more.replace(/\s*→$/, ''))}">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
                 <i class="fa-solid ${icon}" style="color:${color};font-size:13px;"></i>
-                <div class="label-caps">${title}</div>
+                <div class="label-caps" style="flex:1;">${title}</div>
+                <i class="fa-solid fa-chevron-right kpi-more" style="font-size:10px;margin:0;"></i>
             </div>
             <div class="kpi-lines">${body}</div>
             <div class="kpi-sub">${sub}</div>
-            <div class="kpi-more">${more}</div>
         </div>`;
 
     document.getElementById('kpi-grid').innerHTML = [
@@ -405,6 +431,8 @@ function renderDashboard() {
             `${upcoming.length} kalem`, 'accent-warn'),
         kpi('month', 'Bu ay tahsilat', 'fa-circle-check', 'var(--ok)', currencyLines(sumByCurrency(monthPays, 'amount')),
             `${monthPays.length} tahsilat${refundTxt}${chargeTxt}`, 'accent-ok'),
+        kpi('invoiced', 'Bu ay faturalanan (yurtdışı)', 'fa-file-invoice', 'var(--ok)', currencyLines(sumByCurrency(monthInv, 'amount')),
+            monthInv.length ? `${monthInv.length} fatura · son ${esc(monthInv[0].no)}` : 'Bu ay yurtdışı fatura yok', '', 'Faturalar →'),
         kpi('pending', 'Henüz faturalanmamış', 'fa-hourglass-half', 'var(--info)', currencyLines(sumByCurrency(S.openPending)),
             `${S.openPending.length} sipariş · alacak değil`),
         kpi('manual', 'Manuel takip', 'fa-book', 'var(--bronze)', currencyLines(sumByCurrency([...S.manualItems, ...S.manualPending])),
@@ -430,33 +458,105 @@ function renderDashboard() {
             </tr>`), ['Müşteri', 'Açık', 'Durum'])
         : `<div class="empty"><i class="fa-solid fa-check" style="color:var(--ok);"></i> Eximbank kapsamında vadesi geçen alacak yok.</div>`;
 
-    // Vadesi geçenler
+    // Vadesi geçenler (hepsi — panel kendi içinde kayar)
     document.getElementById('dash-overdue').innerHTML = overdue.length
-        ? miniTable(overdue.sort((a, b) => b.overdueDays - a.overdueDays).slice(0, 8).map(i => `
+        ? miniTable(overdue.sort((a, b) => b.overdueDays - a.overdueDays).map(i => `
             <tr class="sev-danger">
-                <td><div class="strong">${esc(i.customerName)}</div><div class="muted" style="font-size:11px;">Sipariş ${esc(i.orderNumber)}</div></td>
+                <td><div class="strong">${esc(i.customerName)}</div><div class="muted" style="font-size:11px;">Sipariş ${esc(i.orderNumber)}${i.docNo ? ' · ' + esc(i.docNo) : ''}</div></td>
                 <td class="nowrap">${dateTr(i.dueDate)}<div><span class="pill danger">${i.overdueDays} gün</span></div></td>
                 <td class="num">${money(i.open, i.currency)}</td>
-            </tr>`), ['Müşteri', 'Vade', 'Açık'], overdue.length > 8 ? `+${overdue.length - 8} kalem daha` : '')
+            </tr>`), ['Müşteri', 'Vade', 'Açık'])
         : `<div class="empty"><i class="fa-solid fa-check" style="color:var(--ok);"></i> Vadesi geçen alacak yok.</div>`;
 
     // Yaklaşan
     document.getElementById('dash-upcoming').innerHTML = upcoming.length
-        ? miniTable(upcoming.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 8).map(i => `
+        ? miniTable(upcoming.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map(i => `
             <tr class="${i.overdueDays >= -7 ? 'sev-warn' : ''}">
                 <td><div class="strong">${esc(i.customerName)}</div><div class="muted" style="font-size:11px;">Sipariş ${esc(i.orderNumber)}${i.eximbank ? ' · Eximbank' : ''}</div></td>
                 <td class="nowrap">${dateTr(i.dueDate)}<div class="muted" style="font-size:11px;">${-i.overdueDays} gün kaldı</div></td>
                 <td class="num">${money(i.open, i.currency)}</td>
-            </tr>`), ['Müşteri', 'Vade', 'Açık'], upcoming.length > 8 ? `+${upcoming.length - 8} kalem daha` : '')
+            </tr>`), ['Müşteri', 'Vade', 'Açık'])
         : `<div class="empty">Önümüzdeki 30 günde vadesi gelen alacak yok.</div>`;
 
-    // Planlar & sözler
+    document.getElementById('dash-customers').innerHTML = renderCustomerOpen(live);
+    document.getElementById('dash-invoices').innerHTML = renderRecentInvoices(invRows);
+    document.getElementById('dash-payments').innerHTML = renderRecentPayments();
     document.getElementById('dash-plans').innerHTML = renderPlansAndPromises();
+    document.getElementById('dash-cheques').innerHTML = renderDashCheques();
+    document.getElementById('dash-pending').innerHTML = renderDashPending();
+}
+
+// Müşteri başına açık alacak — para birimleri ayrı satırda, toplanmaz. Gecikmesi olan müşteri önce.
+function renderCustomerOpen(live) {
+    const by = new Map();
+    live.forEach(i => {
+        if (!by.has(i.customerId)) by.set(i.customerId, { id: i.customerId, name: i.customerName, items: [], maxLate: 0 });
+        const g = by.get(i.customerId);
+        g.items.push(i);
+        if (i.overdueDays > g.maxLate) g.maxLate = i.overdueDays;
+    });
+    const rows = [...by.values()].sort((a, b) => b.maxLate - a.maxLate || b.items.length - a.items.length || a.name.localeCompare(b.name, 'tr'));
+    if (!rows.length) return `<div class="empty">Açık alacak yok.</div>`;
+    return miniTable(rows.map(g => `
+        <tr class="${g.maxLate > 0 ? 'sev-danger' : ''}" data-act="open-cust" data-id="${esc(g.name)}" style="cursor:pointer;" title="Açık Alacaklar'da göster">
+            <td><div class="strong">${esc(g.name)}</div><div class="muted" style="font-size:11px;">${g.items.length} kalem${g.items.some(i => i.eximbank) ? ' · Eximbank' : ''}</div></td>
+            <td>${g.maxLate > 0 ? `<span class="pill danger">${g.maxLate} gün gecikti</span>` : '<span class="pill neutral">vadesinde</span>'}</td>
+            <td class="num">${currencyLines(sumByCurrency(g.items))}</td>
+        </tr>`), ['Müşteri', 'Durum', 'Açık']);
+}
+
+function renderRecentInvoices(invRows) {
+    const list = invRows.filter(r => r.kind === 'invoice' && r.group === 'yd').slice(0, 15);
+    if (!list.length) return `<div class="empty">Yurtdışı fatura yok.</div>`;
+    return miniTable(list.map(r => `
+        <tr>
+            <td><div class="strong">${esc(r.no)}</div><div class="muted" style="font-size:11px;">${dateTr(r.date)} · ${esc(r.customerName)} · ${esc(r.orderNumber)}</div></td>
+            <td>${invStatusCell(r, true)}</td>
+            <td class="num">${money(r.amount, r.currency)}</td>
+        </tr>`), ['Fatura', 'Durum', 'Tutar']);
+}
+
+function renderRecentPayments() {
+    const list = S.payments.filter(p => !p.is_opening && p.payment_date)
+        .sort((a, b) => b.payment_date.localeCompare(a.payment_date)).slice(0, 15);
+    if (!list.length) return `<div class="empty">Tahsilat yok.</div>`;
+    return miniTable(list.map(p => {
+        const orders = paymentAllocations(p.id).map(a => S.orderById.get(a.order_id)?.order_number).filter(Boolean);
+        return `<tr>
+            <td><div class="strong">${esc(S.custById.get(p.customer_id)?.company_name || '—')}</div>
+                <div class="muted" style="font-size:11px;">${orders.length ? 'Sipariş ' + orders.map(esc).join(', ') : 'dağıtılmadı (avans)'}</div></td>
+            <td class="nowrap">${dateTr(p.payment_date)}<div class="muted" style="font-size:11px;">${isRefund(p) ? '<span class="pill danger">İade</span>' : esc(p.method || '')}</div></td>
+            <td class="num strong" style="${isRefund(p) ? 'color:var(--danger);' : ''}">${money(p.amount, p.currency)}</td>
+        </tr>`;
+    }), ['Müşteri', 'Tarih', 'Tutar']);
+}
+
+function renderDashCheques() {
+    const list = S.cheques.filter(isActiveCheque).sort((a, b) => a.due_date.localeCompare(b.due_date));
+    if (!list.length) return `<div class="empty">Portföyde çek yok.</div>`;
+    return miniTable(list.map(c => `
+        <tr class="${c.due_date < TODAY ? 'sev-danger' : daysBetween(TODAY, c.due_date) <= 7 ? 'sev-warn' : ''}">
+            <td><div class="strong">${esc(chequeCustomer(c))}</div><div class="muted" style="font-size:11px;">${c.cheque_no ? 'Çek ' + esc(c.cheque_no) + ' · ' : ''}${chequeStatusPill(c)}</div></td>
+            <td class="nowrap">${dateTr(c.due_date)}<div>${chequeDuePill(c)}</div></td>
+            <td class="num">${money(c.amount, c.currency)}</td>
+        </tr>`), ['Müşteri', 'Vade', 'Tutar']);
+}
+
+function renderDashPending() {
+    const list = S.openPending.slice().sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
+    if (!list.length) return `<div class="empty">Faturalanmamış sipariş bakiyesi yok.</div>`;
+    return miniTable(list.map(p => `
+        <tr>
+            <td><div class="strong">${esc(p.customerName)}</div><div class="muted" style="font-size:11px;">Sipariş ${esc(p.orderNumber)} · ${dateTr(p.orderDate)}</div></td>
+            <td>${(p.tags || []).filter(t => t !== 'Gecikme').slice(0, 1).map(t => `<span class="pill neutral" style="margin:1px;">${esc(t)}</span>`).join('')}</td>
+            <td class="num">${money(p.open, p.currency)}</td>
+        </tr>`), ['Müşteri', 'Durum', 'Tahsil edilmemiş']);
 }
 
 // Üstteki panellere tıklanınca: panelin rakamını oluşturan siparişlerin listesi.
 function openKpiModal(id) {
     if (id === 'manual' || id === 'cheques') { window.__showPaymentsTab(id); window.scrollTo(0, 0); return; }
+    if (id === 'invoiced') { F.invSeries = 'yd'; F.invYear = TODAY.slice(0, 4); renderInvoices(); window.__showPaymentsTab('invoices'); window.scrollTo(0, 0); return; }
     const list = S.kpi?.[id];
     if (!list) return;
     const title = {
@@ -589,6 +689,160 @@ function renderPlansAndPromises() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// FATURALAR — sisteme girilmiş tüm sipariş faturaları tek listede (ödenmiş/açık/manuel/iptal).
+// Açık Alacaklar yalnızca açık kalemleri, Tahsilatlar sipariş başlıklarını gösterdiği için
+// "son kesilen fatura kimeydi / son numara neydi" sorusu burada cevaplanır.
+// ═══════════════════════════════════════════════════════════════════════════
+// Yurtdışı = IHR serisi (ihracat faturası, takibi bizde). IDL, AID… yurtiçi departmanının
+// faturaları — burada yalnızca not olarak tutulur. Faturası girilmemiş sevkte müşterinin ülkesine bakılır.
+const INV_GROUPS = { yd: 'Yurtdışı', yi: 'Yurtiçi' };
+const EXPORT_SERIES = 'IHR';
+function invGroupOf(series, customer) {
+    if (series) return series.prefix === EXPORT_SERIES ? 'yd' : 'yi';
+    return /turk/.test(norm(customer?.country || '')) ? 'yi' : 'yd';
+}
+
+// "IHR2026000000063" -> { prefix:'IHR', year:'2026', num:63 } · "IHR2026000000045-46" -> num 46 (birleşik fatura)
+function parseInvoiceNo(no) {
+    const m = /^([A-ZÇĞİÖŞÜ]+)(\d{4})(\d+)(?:-(\d+))?$/.exec(String(no || '').trim().toLocaleUpperCase('tr-TR'));
+    if (!m) return null;
+    const last = m[4] ? m[3].slice(0, Math.max(0, m[3].length - m[4].length)) + m[4] : m[3];
+    return { prefix: m[1], year: m[2], num: Number(last) };
+}
+
+function invoiceRows() {
+    const itemByInv = new Map(S.items.filter(i => i.kind === 'invoice').map(i => [i.invoiceId, i]));
+    const status = (o, item) => {
+        if (!o) return 'paid';
+        if (isCancelled(o)) return 'cancelled';
+        if (isFreeShipment(o)) return 'free';
+        if (!item) return 'paid';
+        return item.overdueDays > 0 ? 'overdue' : 'open';
+    };
+    const rows = S.invoices.map(inv => {
+        const o = S.orderById.get(inv.order_id);
+        const item = itemByInv.get(inv.id) || null;
+        return {
+            kind: 'invoice', id: inv.id, no: inv.invoice_no || '', series: parseInvoiceNo(inv.invoice_no),
+            group: invGroupOf(parseInvoiceNo(inv.invoice_no), S.custById.get(o?.customer_id)),
+            date: inv.invoice_date, order: o, orderId: inv.order_id, orderNumber: o?.order_number || '—',
+            customerName: S.custById.get(o?.customer_id)?.company_name || '—',
+            amount: Number(inv.amount) || 0, currency: inv.currency || o?.currency || 'EUR',
+            orderAmount: inv.fx_rate ? Number(inv.amount_order_currency) || 0 : null, orderCurrency: o?.currency,
+            dueDate: item?.dueDate ?? inv.due_date ?? null, item, status: status(o, item),
+        };
+    });
+    // Sevk edilmiş ama faturası sisteme girilmemiş siparişler — fatura no takibinde boşluk kalmasın.
+    const invoicedOrders = new Set(S.invoices.map(i => i.order_id));
+    S.orders.filter(o => isShipped(o) && !invoicedOrders.has(o.id) && !isCancelled(o)).forEach(o => {
+        const item = S.items.find(i => i.key === `ord:${o.id}`) || null;
+        rows.push({
+            kind: 'noinv', id: o.id, no: '', series: null, group: invGroupOf(null, S.custById.get(o.customer_id)),
+            date: o.shipment_date || o.order_date, order: o, orderId: o.id, orderNumber: o.order_number || '—',
+            customerName: S.custById.get(o.customer_id)?.company_name || '—',
+            amount: Number(o.total_amount) || 0, currency: o.currency || 'EUR', orderAmount: null,
+            dueDate: item?.dueDate ?? o.due_date ?? null, item, status: status(o, item),
+        });
+    });
+    return rows.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.no.localeCompare(a.no));
+}
+
+function invStatusCell(r, compact = false) {
+    const i = r.item;
+    let html;
+    if (r.status === 'cancelled') html = '<span class="pill neutral">Sipariş iptal</span>';
+    else if (r.status === 'free') html = '<span class="pill neutral">Bedelsiz</span>';
+    else if (r.status === 'paid') html = '<span class="pill ok">Ödendi</span>';
+    else {
+        const partial = i.open < i.amount - 0.05;
+        const pill = r.status === 'overdue'
+            ? `<span class="pill danger">${i.overdueDays} gün gecikti</span>`
+            : `<span class="pill warn">${partial ? 'Kısmi ödendi' : 'Açık'}</span>`;
+        html = compact ? pill : `${pill}<div class="muted nowrap" style="font-size:11px;margin-top:3px;">kalan ${money(i.open, i.currency)}</div>`;
+    }
+    if (r.order?.manual_tracking && !['paid', 'cancelled'].includes(r.status)) html += ' <span class="pill info">Manuel takip</span>';
+    return html;
+}
+
+// İki kart: Yurtdışı (IHR serisinin sistemdeki en büyük numarası) ve Yurtiçi (en son tarihli fatura —
+// IDL/AID ayrı numara serileri olduğu için numara değil tarih karşılaştırılır).
+function renderSeriesCards(all) {
+    const year = TODAY.slice(0, 4);
+    const cards = ['yd', 'yi'].map(g => {
+        const list = all.filter(r => r.kind === 'invoice' && r.group === g);
+        const last = g === 'yd'
+            ? list.filter(r => r.series).reduce((m, r) => !m || r.series.year > m.series.year
+                || (r.series.year === m.series.year && r.series.num > m.series.num) ? r : m, null)
+            : list.reduce((m, r) => !m || (r.date || '') > (m.date || '') ? r : m, null);
+        const thisYear = list.filter(r => (r.date || '').startsWith(year));
+        const open = list.filter(r => r.status === 'open' || r.status === 'overdue').length;
+        const active = F.invSeries === g;
+        return `<div class="kpi-card ${g === 'yd' ? 'accent-ok' : ''}" data-act="inv-series" data-id="${g}" style="cursor:pointer;${active ? 'border-color:var(--accent);background:var(--accent-soft);' : ''}" title="${active ? 'Süzmeyi kaldır' : 'Yalnızca ' + INV_GROUPS[g] + ' faturalarını göster'}">
+            <div class="label-caps">${INV_GROUPS[g]} · son fatura${g === 'yi' ? ' <span class="muted" style="text-transform:none;letter-spacing:0;">(yurtiçi departmanı)</span>' : ''}</div>
+            ${last ? `<div class="kpi-lines"><div style="font-size:${g === 'yd' ? 18 : 15}px;">${esc(last.no)}</div></div>
+                <div class="kpi-sub">${dateTr(last.date)} · <b>${esc(last.customerName)}</b> · Sipariş ${esc(last.orderNumber)} · ${money(last.amount, last.currency)}</div>`
+                : '<div class="kpi-sub">Kayıt yok.</div>'}
+            <div class="kpi-sub">${year}: ${thisYear.length} fatura · ${open} açık</div>
+        </div>`;
+    });
+    document.getElementById('inv-series').innerHTML = cards.join('');
+}
+
+function renderInvoices() {
+    const all = invoiceRows();
+    document.getElementById('cnt-invoices').textContent = all.filter(r => r.kind === 'invoice').length;
+    renderSeriesCards(all);
+
+    // Seçenekler yeniden dolarken seçili değer korunur (kayıt sonrası filtre kaybolmasın).
+    const fill = (id, values, current, label = v => v) => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = `<option value="">Tümü</option>` + values.map(v => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(label(v))}</option>`).join('');
+    };
+    fill('inv-year', [...new Set(all.map(r => (r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse(), F.invYear);
+    fill('inv-series-filter', ['yd', 'yi'], F.invSeries, v => INV_GROUPS[v]);
+    fill('inv-currency', CURRENCIES.filter(c => all.some(r => r.currency === c)), F.invCurrency);
+
+    let list = all;
+    if (F.invYear) list = list.filter(r => (r.date || '').startsWith(F.invYear));
+    if (F.invSeries) list = list.filter(r => r.group === F.invSeries);
+    if (F.invCurrency) list = list.filter(r => r.currency === F.invCurrency);
+    if (F.invStatus === 'open') list = list.filter(r => r.status === 'open' || r.status === 'overdue');
+    if (F.invStatus === 'overdue') list = list.filter(r => r.status === 'overdue');
+    if (F.invStatus === 'paid') list = list.filter(r => r.status === 'paid');
+    if (F.invStatus === 'noinv') list = list.filter(r => r.kind === 'noinv');
+    if (F.invSearch) list = list.filter(r => {
+        const hay = norm([r.no, r.customerName, r.orderNumber, 'siparis'].join(' '));
+        return F.invSearch.split(/\s+/).every(t => hay.includes(t));
+    });
+
+    const el = document.getElementById('inv-table');
+    if (!list.length) { el.innerHTML = `<div class="empty">Kriterlere uyan fatura yok.</div>`; return; }
+    el.innerHTML = `<table class="data-table">
+        <thead><tr>
+            <th>Fatura no</th><th>Fatura tarihi</th><th>Müşteri</th><th>Sipariş</th>
+            <th class="num">Tutar</th><th>Vade</th><th>Durum</th><th></th>
+        </tr></thead>
+        <tbody>${list.map(r => `<tr class="${r.status === 'overdue' ? 'sev-danger' : ''}">
+            <td class="nowrap">${r.kind === 'invoice'
+                ? `<span class="strong">${esc(r.no || '—')}</span>`
+                : '<span class="pill warn">Faturası girilmemiş</span>'}</td>
+            <td class="nowrap">${dateTr(r.date)}${r.kind === 'noinv' ? '<div class="muted" style="font-size:11px;">sevk tarihi</div>' : ''}</td>
+            <td class="strong">${esc(r.customerName)}</td>
+            <td class="nowrap">${esc(r.orderNumber)}</td>
+            <td class="num">${money(r.amount, r.currency)}${r.orderAmount !== null && r.orderCurrency && r.orderCurrency !== r.currency
+                ? `<div class="muted" style="font-size:11px;">${money(r.orderAmount, r.orderCurrency)}</div>` : ''}</td>
+            <td class="nowrap">${r.dueDate ? dateTr(r.dueDate) : '<span class="muted">—</span>'}</td>
+            <td>${invStatusCell(r)}</td>
+            <td class="nowrap" style="text-align:right;">${EDIT ? `
+                ${r.item ? `<button class="pt-btn sm" data-act="pay" data-key="${r.item.key}" title="Tahsilat gir"><i class="fa-solid fa-plus"></i> Tahsilat</button>` : ''}
+                <button class="pt-btn sm icon" data-act="invoices" data-id="${r.orderId}" title="${r.kind === 'noinv' ? 'Fatura ekle' : 'Sipariş faturaları'}"><i class="fa-solid fa-file-invoice"></i></button>` : ''}
+            </td>
+        </tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="4">${list.length} kayıt</td><td class="num">${currencyLines(sumByCurrency(list, 'amount'))}</td><td colspan="3"></td></tr></tfoot>
+    </table>`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // AÇIK ALACAKLAR
 // ═══════════════════════════════════════════════════════════════════════════
 const byCustomer = (a, b) => (a.customerName || '').localeCompare(b.customerName || '', 'tr');
@@ -653,6 +907,7 @@ function renderOpen() {
     // Faturalanmamış bakiyeler — aynı arama kutusuyla süzülür (sipariş no çoğunlukla burada aranır).
     const pend = S.openPending.filter(p => !F.openSearch || openSearchMatch(p))
         .sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
+    document.getElementById('open-jump-cnt').textContent = pend.length;
     document.getElementById('pending-table').innerHTML = pend.length ? `<table class="data-table">
         <thead><tr><th>Müşteri</th><th>Sipariş</th><th>Sipariş tarihi</th><th>Durum</th>
             <th class="num">Sipariş tutarı</th><th class="num">Faturalanmamış</th><th class="num">Tahsil edilmemiş</th><th></th></tr></thead>

@@ -286,6 +286,31 @@ const pages = [
         `
     },
     {
+        id: 'price-offers',
+        label: 'Fiyat Teklifi',
+        icon: 'fa-file-invoice-dollar',
+        href: 'price-offers.html',
+        color: '#0070C0',
+        short: 'Ziyaret ve fuar sonrası sade fiyat teklifi (PDF / Excel)',
+        desc: `
+            <p>Ziyaret edilen ya da fuarda görüşülen firmalara gönderilen <strong>sade</strong> fiyat teklifleridir. Her satır <strong>1 adet</strong> için net fiyat bildirir; toplam, miktar ve palet hesabı yoktur. Teklifler modülünden bağımsızdır, müşteri durumunu değiştirmez.</p>
+            <h4>Teklif hazırlama</h4>
+            <ul>
+                <li><strong>Dil:</strong> English / Türkçe. Başlıklar, renk, fonksiyon (delik) ve alt metinler seçilen dilde gelir.</li>
+                <li><strong>Alıcı:</strong> Kayıtlı müşteriyi seçerek doldurabilir ya da serbest yazabilirsiniz; fuar için müşteri kartı açmak gerekmez.</li>
+                <li><strong>Ürünler:</strong> Kod ya da adla arayın veya <em>Kodları Yapıştır</em> ile toplu ekleyin. Görsel, tür, seri, tanım, renk, fonksiyon ve palet adedi ürün kartından gelir; her hücre yalnızca bu teklif için değiştirilebilir.</li>
+                <li><strong>Fiyat:</strong> Liste fiyatı Fiyat Robotu'ndan gelir, genel ya da satır bazında iskonto ile net fiyat hesaplanır. Net fiyatı doğrudan da yazabilirsiniz. Çıktıda yalnızca net fiyat görünür.</li>
+                <li><strong>Alt bilgiler:</strong> Description, Payment Terms, General Notes her teklifte düzenlenebilir; <em>Varsayılan Yap</em> ile sonraki teklifler için kaydedilir.</li>
+            </ul>
+            <h4>Liste işlemleri</h4>
+            <ul>
+                <li><strong>Kopyala:</strong> Aynı ürün ve fiyatlarla başka bir müşteri için yeni teklif açar.</li>
+                <li><strong>Revize et:</strong> Aynı numarayla v.2, v.3 … oluşturur; çıktıda revize bilgisi sarı işaretli görünür.</li>
+                <li><strong>PDF / Excel:</strong> Dosya adı "DIDA Price Offer (€) 29.07.2026 v.2" düzeninde oluşur.</li>
+            </ul>
+        `
+    },
+    {
         id: 'client-prices',
         label: 'Müşteri Sabit Fiyatlar',
         icon: 'fa-tags',
@@ -353,7 +378,8 @@ const pages = [
             <p>Sistemdeki siparişlerin tahsilatını takip ettiğiniz sayfadır. Alacak <strong>faturayla</strong> doğar; vade faturanın tarihinden işler. Henüz faturalanmamış sipariş bakiyesi alacak sayılmaz, ayrıca gösterilir.</p>
             <h4>Sekmeler</h4>
             <ul>
-                <li><strong>Genel Bakış:</strong> Açık alacak, vadesi geçen, 30 gün içinde vadesi gelecek, bu ay tahsilat, faturalanmamış bakiye ve manuel takip — hepsi para birimi bazında ayrı. Panellere tıklayınca ilgili siparişler listelenir.</li>
+                <li><strong>Genel Bakış:</strong> Üstte 8 özet kart (para birimleri hiçbir zaman toplanmaz): açık alacak, vadesi geçen, 30 gün içinde vadesi gelecek, bu ay tahsilat, bu ay faturalanan (yurtdışı), henüz faturalanmamış, manuel takip, portföydeki çekler — karta tıklayınca ilgili liste açılır. Altta 9 panel, her biri kendi içinde kayar: vadesi geçenler, 30 gün içinde vadesi gelecekler, Eximbank, müşteri bazında açık alacak (satıra tıklayınca Açık Alacaklar o müşteriye süzülür), son yurtdışı faturalar, son tahsilatlar, ödeme planı taksitleri ve verilen sözler, çek vadeleri, sevk bekleyen / faturalanmamış siparişler. Panel başlığındaki "Tümü →" ilgili sekmeyi açar.</li>
+                <li><strong>Faturalar:</strong> Sisteme girilmiş tüm sipariş faturaları tek listede — ödenmiş, açık, manuel takipteki ve iptal edilen siparişlerinkiler dahil; en yeni fatura en üstte. Üstte iki kart: <strong>Yurtdışı</strong> (IHR serisi — sistemdeki son ihracat faturası numarası, tarihi ve kime kesildiği) ve <strong>Yurtiçi</strong> (IDL, AID… — yurtiçi departmanının faturaları, not amaçlı). Karta tıklayınca liste o gruba süzülür. Fatura no, müşteri ya da sipariş no ile aranır; yıl, yurtdışı/yurtiçi, para birimi ve durum (Açık / Vadesi geçen / Ödendi / Faturası girilmemiş) ile süzülür. "Faturası girilmemiş" satırları sevk edilmiş ama faturası sisteme girilmemiş siparişlerdir. Not: kartlar yalnızca sisteme girilen faturalardan hesaplanır.</li>
                 <li><strong>Açık Alacaklar:</strong> Yaşlandırma tablosu ve fatura bazlı liste. Satırdaki butonlar: Tahsilat, Hatırlatma, Manuel Alacaklar'a taşı, Sipariş faturaları.</li>
                 <li><strong>Tahsilatlar:</strong> Gelen ödemeler sipariş bazında gruplanır; her siparişin başlığında sipariş tutarı, tahsil edilen, siparişin faturaları (no · tarih · tutar) ve kalan bakiye görünür. Arama kutusu fatura numarasıyla da arar. Tahsilat faturaya değil siparişe dağıtılır — başlıktaki faturalar siparişin faturalarıdır, tek tek ödemelerin eşleşmesi değildir. Başlıktaki not simgesiyle siparişe not yazılır (Siparişler ekranındaki Notlar alanının aynısı; "Tarihli satır ekle" mevcut notu koruyarak yeni satır açar). Her tahsilat satırındaki kalem simgesiyle ödeme tarihi, yolu, banka hesabı, referansı ve notu düzeltilir; tutar değişmez — tutar yanlışsa tahsilat silinip yeniden girilir. "Tarihsiz" kayıtlar sistem öncesi ödemelerdir; "Tarih gir" ile arşiv için tarihlendirilebilir. Dağıtılmamış tutar müşteri avansıdır; "Dağıt" ile sonraki siparişe mahsup edilir.</li>
                 <li><strong>Çek Portföyü:</strong> Müşteriden alınan çekler (Insteel). Çek alındığı gün "Çek Gir" ile kaydedilir ve kapsadığı siparişlere bağlanır — henüz sevk edilmemiş sipariş de bağlanabilir. Bağlanan siparişlerin vadesi çekin vadesi olur; Açık Alacaklar'da vade hücresinde çek bilgisi görünür. Para hesaba geçince "Tahsil edildi": ödeme yolu Çek olan tahsilat kaydı kendiliğinden açılır ve siparişlere işlenir. Vadesi geçtiği hâlde tahsil işaretlenmemiş çek kırmızı görünür. Karşılıksız ya da iade edilen çekte kalem simgesiyle durumu değiştirin; siparişler yeniden çeksiz açık alacak olur. Tahsil işaretini geri almak için Tahsilatlar'dan o tahsilatı silin, çek portföye döner.</li>

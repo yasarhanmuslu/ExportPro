@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <script>/* Flash önle */ (function(){var t=localStorage.getItem('ep-theme')||'light';document.documentElement.classList.add(t==='dark'?'dark':'light');})();</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fiyat Teklifi — Export Suite</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.43.4/dist/umd/supabase.js"></script>
+    <link rel="stylesheet" href="./src/assets/css/theme.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+    <style>
+        :root {
+            --po-bg:      var(--surface-2, #F6F3EC);
+            --po-surface: var(--surface,   #FBF8F1);
+            --po-border:  var(--border,    #E4DDCE);
+            --po-ink:     var(--ink-1,     #1C1A17);
+            --po-ink-2:   var(--ink-2,     #6B655B);
+            --po-ink-3:   var(--ink-3,     #968B7A);
+            --po-accent:  #2D4A3E;
+        }
+        body { background: var(--po-bg) !important; color: var(--po-ink) !important; }
+        .page-title { color: var(--po-ink) !important; }
+
+        /* dialogs.js pencereleri için konumlandırma (theme.css yalnızca renk verir) */
+        .modal-backdrop {
+            position: fixed; inset: 0; background: rgba(28,26,23,0.45) !important; backdrop-filter: blur(4px);
+            display: flex; align-items: flex-start; justify-content: center; z-index: 300; padding: 1.5rem; overflow-y: auto;
+        }
+        .modal-content {
+            background: var(--po-surface); border: 1px solid var(--po-border); border-radius: 1rem;
+            width: 100%; max-width: 40rem; margin: auto; color: var(--po-ink);
+            box-shadow: 0 24px 50px -12px rgba(28,26,23,0.18);
+        }
+
+        .po-field label {
+            display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+            color: var(--po-ink-3); margin-bottom: 4px;
+        }
+        .po-field input, .po-field select, .po-field textarea,
+        .po-input {
+            /* background-color (kısaltma değil): theme.css select'lere ok simgesini background-image ile veriyor */
+            width: 100%; box-sizing: border-box; background-color: var(--surface, #fff) !important;
+            border: 1px solid var(--po-border) !important; border-radius: 6px !important;
+            color: var(--po-ink) !important; font-family: Verdana, Geneva, sans-serif !important; font-size: 12.5px !important;
+        }
+        .po-field input, .po-field select { height: 36px; }
+        .po-field textarea, textarea.po-input { padding: 7px 10px !important; line-height: 1.5; resize: vertical; }
+        .po-field input:focus, .po-field select:focus, .po-field textarea:focus, .po-input:focus {
+            outline: none !important; border-color: var(--po-accent) !important; box-shadow: 0 0 0 3px rgba(45,74,62,0.10) !important;
+        }
+
+        .po-card {
+            background: var(--surface, #fff); border: 1px solid var(--po-border); border-radius: 12px;
+            padding: 18px 20px; margin-bottom: 16px;
+        }
+        .po-card-title {
+            font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--po-ink-2);
+            margin-bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        }
+        .po-card-title i { color: var(--po-accent); }
+        .po-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+        .po-grid-2 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+        .po-span-2 { grid-column: span 2; }
+
+        .po-btn {
+            height: 36px; padding: 0 14px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+            font-size: 12.5px; font-weight: 700; font-family: Verdana, Geneva, sans-serif;
+            display: inline-flex; align-items: center; gap: 7px;
+            border: 1px solid var(--po-border); background: var(--po-surface); color: var(--po-ink-2);
+        }
+        .po-btn:hover { border-color: var(--po-accent); color: var(--po-accent); }
+        .po-btn-primary { background: var(--po-accent); border-color: var(--po-accent); color: #fff; }
+        .po-btn-primary:hover { color: #fff; opacity: .9; }
+        .po-btn-sm { height: 30px; padding: 0 10px; font-size: 11.5px; }
+        .po-btn:disabled { opacity: .5; cursor: wait; }
+
+        .lang-toggle { display: inline-flex; border: 1px solid var(--po-border); border-radius: 7px; overflow: hidden; height: 36px; }
+        .lang-toggle button {
+            padding: 0 12px; white-space: nowrap; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; border: none; cursor: pointer;
+            background: var(--surface, #fff); color: var(--po-ink-3); font-family: Verdana, Geneva, sans-serif;
+        }
+        .lang-toggle button.active { background: var(--po-accent); color: #fff; }
+
+        /* ── Liste ── */
+        .search-wrap { position: relative; flex: 1; min-width: 220px; max-width: 420px; }
+        .search-box { width: 100%; height: 38px; padding: 8px 12px 8px 40px !important; }
+        .search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--po-ink-3); font-size: 13px; pointer-events: none; }
+        .po-table-wrap { overflow-x: auto; background: var(--surface, #fff); border: 1px solid var(--po-border); border-radius: 12px; }
+        .po-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .po-table th {
+            text-align: left; padding: 10px 12px; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase;
+            color: var(--po-ink-3); border-bottom: 1px solid var(--po-border); white-space: nowrap; background: var(--po-surface);
+        }
+        .po-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-soft, #F0EDE4); color: var(--po-ink); vertical-align: middle; }
+        .po-table tbody tr:hover { background: var(--po-surface); }
+        .po-table tbody tr:last-child td { border-bottom: none; }
+        .po-pill { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #EFEAE0; color: var(--po-ink-2); }
+        .po-pill-rev { background: #FFF2C2; color: #9A6B00; }
+        .po-actions { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
+        .po-icon-btn {
+            width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--po-border); background: var(--po-surface);
+            color: var(--po-ink-2); cursor: pointer; font-size: 12px; display: inline-flex; align-items: center; justify-content: center;
+        }
+        .po-icon-btn:hover { border-color: var(--po-accent); color: var(--po-accent); }
+        .po-icon-btn.danger:hover { border-color: #E8C9C9; color: #9F3D3D; background: #FCEAEA; }
+
+        /* ── Kalem tablosu (düzenleyici) ── */
+        .items-wrap { overflow-x: auto; border: 1px solid var(--po-border); border-radius: 10px; }
+        .items-table { width: 100%; border-collapse: collapse; min-width: 1180px; }
+        .items-table th {
+            padding: 8px 6px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; text-align: left;
+            color: var(--po-ink-3); background: var(--po-surface); border-bottom: 1px solid var(--po-border); white-space: nowrap;
+        }
+        .items-table td { padding: 6px; border-bottom: 1px solid var(--border-soft, #F0EDE4); vertical-align: top; }
+        .items-table tr:last-child td { border-bottom: none; }
+        .items-table input, .items-table textarea {
+            width: 100%; box-sizing: border-box; background: var(--surface, #fff) !important;
+            border: 1px solid var(--po-border) !important; border-radius: 5px !important;
+            color: var(--po-ink) !important; font-family: Verdana, Geneva, sans-serif !important; font-size: 11.5px !important;
+        }
+        .items-table input { height: 30px; padding: 0 7px !important; }
+        .items-table textarea { padding: 5px 7px !important; resize: vertical; min-height: 52px; line-height: 1.4; }
+        .items-table input:focus, .items-table textarea:focus { outline: none !important; border-color: var(--po-accent) !important; }
+        .items-table .num { text-align: right; }
+        .items-table .net-input { color: #0070C0 !important; font-weight: 700; }
+        .items-table .col-hidden { opacity: .35; }
+        /* Zengin tanım düzenleyici + araç çubuğu */
+        .desc-edit {
+            min-height: 52px; padding: 5px 7px; border: 1px solid var(--po-border); border-radius: 5px;
+            background: var(--surface, #fff); color: var(--po-ink); font-family: Arial, sans-serif;
+            font-size: var(--desc-size, 11px); line-height: 1.4; white-space: pre-wrap; outline: none; overflow-wrap: anywhere;
+        }
+        .desc-all-bold .desc-edit { font-weight: 700; }
+        .desc-edit:focus { border-color: var(--po-accent); box-shadow: 0 0 0 3px rgba(45,74,62,0.10); }
+        .desc-toolbar {
+            display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 8px;
+            padding: 6px 8px; border: 1px solid var(--po-border); border-radius: 8px; background: var(--po-surface);
+        }
+        .desc-toolbar .tb-label { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; color: var(--po-ink-3); text-transform: uppercase; margin-right: 4px; }
+        .desc-toolbar .tb-hint { font-size: 11px; color: var(--po-ink-3); margin-left: 8px; }
+        .desc-toolbar button {
+            width: 30px; height: 28px; border-radius: 6px; border: 1px solid var(--po-border); background: var(--surface, #fff);
+            color: var(--po-ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
+        }
+        .desc-toolbar button:hover { border-color: var(--po-accent); }
+        .desc-toolbar .sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+        .desc-toolbar select {
+            height: 28px; width: 70px; border: 1px solid var(--po-border) !important; border-radius: 6px !important;
+            background-color: var(--surface, #fff) !important; font-size: 12px !important; padding: 0 22px 0 8px !important;
+        }
+        .thumb {
+            width: 60px; height: 52px; border: 1px solid var(--po-border); border-radius: 6px; background: #fff;
+            display: flex; align-items: center; justify-content: center; overflow: hidden;
+        }
+        .thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .thumb i { color: var(--po-border); }
+        .row-tools { display: flex; flex-direction: column; gap: 3px; }
+        .row-tools button { width: 26px; height: 22px; border-radius: 5px; border: 1px solid var(--po-border); background: var(--po-surface); color: var(--po-ink-3); cursor: pointer; font-size: 10px; }
+        .row-tools button:hover { color: var(--po-accent); border-color: var(--po-accent); }
+        .row-tools button.del:hover { color: #9F3D3D; border-color: #E8C9C9; background: #FCEAEA; }
+        .muted { font-size: 10.5px; color: var(--po-ink-3); margin-top: 3px; line-height: 1.35; }
+        .check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--po-ink-2); cursor: pointer; text-transform: none; letter-spacing: 0; font-weight: 600; }
+        .check-inline input { width: 15px; height: 15px; accent-color: var(--po-accent); }
+        .editor-bar {
+            position: sticky; top: 0; z-index: 20; background: var(--po-bg); padding: 10px 0 12px; margin-bottom: 8px;
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--po-border);
+        }
+        .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: #B26B33; display: none; }
+        .dirty .dirty-dot { display: inline-block; }
+
+        @media (max-width: 900px) {
+            .po-grid-2 { grid-template-columns: 1fr; }
+            .po-span-2, .po-grid > [style*="span 2"] { grid-column: auto !important; }
+            .lang-toggle { flex-wrap: wrap; height: auto; }
+            .editor-bar { top: 52px; }
+            .po-card { padding: 14px; }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <div id="navbar-target"></div>
+
+    <main class="min-h-screen" style="margin-left:230px;padding:32px;">
+        <!-- ══════════ LİSTE ══════════ -->
+        <section id="list-view">
+            <header class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid var(--po-border);">
+                <div>
+                    <h2 class="page-title text-2xl font-bold">
+                        <i class="fa-solid fa-file-invoice-dollar" style="color:var(--po-accent);"></i> Fiyat Teklifi
+                    </h2>
+                    <p class="text-sm mt-1" style="color:var(--po-ink-2);">Ziyaret ve fuar sonrası gönderilen sade fiyat teklifleri — PDF ve Excel olarak indirilir.</p>
+                </div>
+                <button type="button" id="btn-new" class="po-btn po-btn-primary" data-requires-edit>
+                    <i class="fa-solid fa-plus"></i> Yeni Teklif
+                </button>
+            </header>
+
+            <div class="flex items-center gap-3 mb-4 flex-wrap">
+                <div class="search-wrap">
+                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                    <input type="text" id="list-search" class="po-input search-box" placeholder="Firma, teklif no veya ürün kodu ara…">
+                </div>
+                <span id="list-count" class="text-xs" style="color:var(--po-ink-3);"></span>
+            </div>
+
+            <div id="list-container"></div>
+        </section>
+
+        <!-- ══════════ DÜZENLEYİCİ ══════════ -->
+        <section id="editor-view" class="hidden">
+            <div class="editor-bar" id="editor-bar">
+                <button type="button" id="btn-back" class="po-btn"><i class="fa-solid fa-arrow-left"></i> Liste</button>
+                <h3 class="text-lg font-bold flex items-center gap-2" style="color:var(--po-ink);margin-right:auto;">
+                    <span id="editor-title">Yeni Teklif</span><span class="dirty-dot" title="Kaydedilmemiş değişiklik var"></span>
+                </h3>
+                <button type="button" id="btn-preview" class="po-btn"><i class="fa-solid fa-eye"></i> Önizle</button>
+                <button type="button" id="btn-pdf" class="po-btn"><i class="fa-solid fa-file-pdf"></i> PDF</button>
+                <button type="button" id="btn-excel" class="po-btn"><i class="fa-solid fa-file-excel"></i> Excel</button>
+                <button type="button" id="btn-save" class="po-btn po-btn-primary" data-requires-edit><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+            </div>
+
+            <!-- Teklif bilgileri -->
+            <div class="po-card">
+                <div class="po-card-title"><i class="fa-solid fa-file-lines"></i> Teklif Bilgileri</div>
+                <div class="po-grid">
+                    <div class="po-field">
+                        <label>Dil</label>
+                        <div class="lang-toggle" id="f-lang">
+                            <button type="button" data-lang="en">ENGLISH</button>
+                            <button type="button" data-lang="tr">TÜRKÇE</button>
+                        </div>
+                    </div>
+                    <div class="po-field" style="grid-column: span 2;">
+                        <label>Başlık</label>
+                        <div class="lang-toggle" id="f-title-kind">
+                            <button type="button" data-v="proforma" title="Proforma Invoice / Proforma Fatura">PROFORMA</button>
+                            <button type="button" data-v="offer" title="Price Offer / Fiyat Teklifi">PRICE OFFER</button>
+                        </div>
+                    </div>
+                    <div class="po-field" style="grid-column: span 2;">
+                        <label>Para Birimi</label>
+                        <div class="lang-toggle" id="f-currency">
+                            <button type="button" data-v="EUR">€ EUR</button>
+                            <button type="button" data-v="USD">$ USD</button>
+                            <button type="button" data-v="TRY">TL</button>
+                        </div>
+                    </div>
+                    <div class="po-field">
+                        <label for="f-offer-no">Teklif No <span id="f-rev-badge" class="po-pill po-pill-rev" style="margin-left:4px;"></span></label>
+                        <input type="text" id="f-offer-no">
+                    </div>
+                    <div class="po-field">
+                        <label for="f-date">Teklif Tarihi</label>
+                        <input type="date" id="f-date">
+                    </div>
+                    <div class="po-field" id="wrap-rev-date">
+                        <label for="f-rev-date">Revize Tarihi</label>
+                        <input type="date" id="f-rev-date">
+                    </div>
+                    <div class="po-field">
+                        <label for="f-validity">Geçerlilik</label>
+                        <input type="text" id="f-validity" placeholder="ör. 31.12.2026 veya -">
+                    </div>
+                    <div class="po-field">
+                        <label for="f-price-list">Fiyat Listesi</label>
+                        <input type="text" id="f-price-list">
+                    </div>
+                    <div class="po-field" style="grid-column: span 2;">
+                        <label for="o-header-note">Sarı Not <span style="text-transform:none;letter-spacing:0;font-weight:400;">(PI NO yanında)</span></label>
+                        <input type="text" id="o-header-note" placeholder="ör. UNICERA 2026 PRICE OFFER">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Alıcı -->
+            <div class="po-card">
+                <div class="po-card-title"><i class="fa-solid fa-building"></i> Alıcı
+                    <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400;margin:0;">— kayıtlı müşteri seçebilir ya da serbest yazabilirsiniz; müşteri kartı açmak gerekmez.</span>
+                </div>
+                <div class="po-grid-2" style="margin-bottom:12px;">
+                    <div class="po-field">
+                        <label for="f-customer">Müşteri Kartından Doldur</label>
+                        <input type="text" id="f-customer" list="customer-options" placeholder="Firma adı yazın…" autocomplete="off">
+                        <datalist id="customer-options"></datalist>
+                    </div>
+                    <div class="po-field">
+                        <label for="f-short-name">Dosya Adı İçin Kısa Ad</label>
+                        <input type="text" id="f-short-name" placeholder="ör. DIDA">
+                        <div class="muted" id="file-name-preview"></div>
+                    </div>
+                </div>
+                <div class="po-grid-2">
+                    <div class="po-field"><label for="b-company">Firma (Buyer)</label><input type="text" id="b-company"></div>
+                    <div class="po-field"><label for="b-attention">Yetkili (Attention)</label><input type="text" id="b-attention"></div>
+                    <div class="po-field po-span-2"><label for="b-address">Adres</label><textarea id="b-address" rows="2"></textarea></div>
+                    <div class="po-field"><label for="b-phone">Telefon</label><input type="text" id="b-phone"></div>
+                    <div class="po-field"><label for="b-mobile">Cep</label><input type="text" id="b-mobile"></div>
+                    <div class="po-field"><label for="b-email">E-Posta</label><input type="text" id="b-email"></div>
+                    <div class="po-field"><label for="b-web">Web</label><input type="text" id="b-web" placeholder="ör. www.firma.com"></div>
+                </div>
+            </div>
+
+            <!-- Ürünler -->
+            <div class="po-card">
+                <div class="po-card-title"><i class="fa-solid fa-boxes-stacked"></i> Ürünler <span id="items-count" class="po-pill"></span></div>
+                <div class="flex items-end gap-3 flex-wrap mb-3">
+                    <div class="po-field" style="width:120px;">
+                        <label for="f-discount">Genel İskonto %</label>
+                        <input type="number" id="f-discount" min="0" max="100" step="0.5">
+                    </div>
+                    <button type="button" id="btn-apply-discount" class="po-btn po-btn-sm" style="height:36px;" title="Liste fiyatı olan tüm satırlara uygular">
+                        <i class="fa-solid fa-percent"></i> Tümüne Uygula
+                    </button>
+                    <div style="flex:1;"></div>
+                    <span class="text-xs" style="color:var(--po-ink-3);font-weight:700;">ÇIKTIDA GÖSTER:</span>
+                    <label class="check-inline" title="Ürün hücresinde kodun altında"><input type="checkbox" id="o-type"> Ürün Türü</label>
+                    <label class="check-inline" title="Ürün hücresinde kodun altında"><input type="checkbox" id="o-serie"> Seri</label>
+                    <label class="check-inline"><input type="checkbox" id="o-qty"> Miktar (1 pcs.)</label>
+                </div>
+                <div class="desc-toolbar" id="desc-toolbar"></div>
+                <div class="items-wrap">
+                    <table class="items-table">
+                        <thead>
+                            <tr>
+                                <th style="width:26px;">#</th>
+                                <th style="width:70px;">Görsel</th>
+                                <th style="width:210px;">Ürün Kodu</th>
+                                <th style="width:120px;" data-col="type">Ürün Türü</th>
+                                <th style="width:110px;" data-col="serie">Seri</th>
+                                <th>Tanım</th>
+                                <th style="width:95px;">Renk</th>
+                                <th style="width:125px;">Fonksiyon</th>
+                                <th style="width:62px;">Palet Ad.</th>
+                                <th style="width:82px;" id="th-list">Liste</th>
+                                <th style="width:62px;">İsk. %</th>
+                                <th style="width:92px;">Net Fiyat</th>
+                                <th style="width:36px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="items-body"></tbody>
+                    </table>
+                </div>
+                <div class="flex gap-2 mt-3 flex-wrap">
+                    <button type="button" id="btn-add-row" class="po-btn po-btn-sm"><i class="fa-solid fa-plus"></i> Ürün Ekle</button>
+                    <button type="button" id="btn-paste-codes" class="po-btn po-btn-sm"><i class="fa-solid fa-paste"></i> Kodları Yapıştır</button>
+                </div>
+                <p class="muted" style="margin-top:8px;">Liste fiyatı ve iskonto yalnızca hesap içindir; çıktıda sadece <strong>Net Fiyat</strong> görünür. Hücrelerdeki değişiklikler yalnızca bu teklifi etkiler, ürün kartı değişmez.</p>
+            </div>
+
+            <!-- Alt bilgiler -->
+            <div class="po-card">
+                <div class="po-card-title"><i class="fa-solid fa-align-left"></i> Alt Bilgiler
+                    <span style="flex:1;"></span>
+                    <button type="button" id="btn-terms-reset" class="po-btn po-btn-sm"><i class="fa-solid fa-rotate-left"></i> Varsayılana Dön</button>
+                    <button type="button" id="btn-terms-default" class="po-btn po-btn-sm" data-requires-edit><i class="fa-solid fa-thumbtack"></i> Varsayılan Yap</button>
+                </div>
+                <div class="po-grid-2">
+                    <div>
+                        <div class="po-grid-2" style="margin-bottom:12px;">
+                            <div class="po-field"><label for="t-origin" data-term-label="origin">Origin of the Goods</label><input type="text" id="t-origin"></div>
+                            <div class="po-field"><label for="t-delivery" data-term-label="delivery">Delivery Terms</label><input type="text" id="t-delivery"></div>
+                            <div class="po-field"><label for="t-hs_code" data-term-label="hs_code">HS Code</label><input type="text" id="t-hs_code"></div>
+                        </div>
+                        <div class="po-field" style="margin-bottom:12px;"><label for="t-goods" data-term-label="goods">Description of Goods</label><textarea id="t-goods" rows="2"></textarea></div>
+                        <div class="po-field"><label for="t-notes" id="lbl-notes">General Notes</label><textarea id="t-notes" rows="5"></textarea></div>
+                    </div>
+                    <div>
+                        <div class="po-field" style="margin-bottom:12px;"><label for="t-payment" id="lbl-payment">Payment Terms</label><textarea id="t-payment" rows="4"></textarea></div>
+                        <div class="po-field" style="margin-bottom:12px;">
+                            <label>İmza</label>
+                            <label class="check-inline"><input type="checkbox" id="o-card"> Kartvizit görselini ekle</label>
+                        </div>
+                        <div class="po-field" style="margin-bottom:12px;">
+                            <label for="o-footer">Sayfa Altı Form Kodu</label>
+                            <input type="text" id="o-footer" placeholder="ör. İH-FR-010 Rev.05 (22.02.2022)">
+                        </div>
+                        <div class="po-field">
+                            <label for="f-internal-note">İç Not <span style="text-transform:none;letter-spacing:0;font-weight:400;">(çıktıda görünmez)</span></label>
+                            <textarea id="f-internal-note" rows="3" placeholder="ör. Fuarda standımıza uğradı, Vega serisiyle ilgilendi"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script type="module" src="./src/price-offers.js"></script>
+</body>
+</html>

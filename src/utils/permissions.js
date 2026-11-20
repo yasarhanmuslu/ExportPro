@@ -12,6 +12,7 @@ export const MODULES = [
     { id: 'quotations',       label: 'Teklifler',               href: 'quotations.html' },
     { id: 'credit-notes',     label: 'Credit Notes',            href: 'credit-notes.html' },
     { id: 'client-prices',    label: 'Müşteri Sabit Fiyatlar',  href: 'client-prices.html' },
+    { id: 'price-offers',     label: 'Fiyat Teklifi',           href: 'price-offers.html' },
     { id: 'prices',           label: 'Fiyat Robotu',            href: 'prices.html' },
     { id: 'profitability',    label: 'Satış & Fiyat Analizi',  href: 'profitability.html' },
     { id: 'complaints',       label: 'Şikayet Panosu',          href: 'complaints.html' },

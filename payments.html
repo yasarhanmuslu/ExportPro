@@ -97,8 +97,26 @@
         .kpi-card .kpi-more { font-size:10.5px; color:var(--accent); margin-top:8px; opacity:.75; }
         .kpi-card[data-kpi]:hover .kpi-more { opacity:1; }
 
-        .dash-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:18px; }
+        .dash-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px; }
+        #kpi-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+        @media (max-width: 1250px) { .dash-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 1100px) { #kpi-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 760px)  { .dash-grid, #kpi-grid { grid-template-columns:1fr; } }
+        .dash-head { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+        .dash-head a { font-size:11px; font-weight:500; color:var(--accent); text-transform:none; letter-spacing:0; white-space:nowrap; }
+        #kpi-grid .kpi-card { padding:14px 16px; }
+        #kpi-grid .kpi-card .kpi-lines div { font-size:17px; }
         .dash-grid .section-card { margin-bottom:0; }
+
+        /* ── Kendi içinde kayan tablolar: sayfa uzamasın, başlık ve toplam satırı sabit ── */
+        .pt-scroll { max-height:min(60vh, 620px); overflow:auto; border:1px solid var(--border-soft); border-radius:8px; }
+        .pt-scroll.short { max-height:min(40vh, 400px); }
+        .pt-scroll thead th, .dash-grid .pt-table-wrap thead th { position:sticky; top:0; z-index:2; }
+        .pt-scroll tfoot td { position:sticky; bottom:0; z-index:2; }
+        .pt-scroll .data-table td { padding:9px 12px; }
+        .dash-grid .pt-table-wrap { max-height:280px; overflow:auto; }
+        .dash-grid .data-table td { padding:8px 12px; }
+        .dash-grid .data-table th { padding:8px 12px; }
         .empty { padding:22px; text-align:center; color:var(--ink-3); font-size:12.5px; }
 
         /* ── Filtre çubuğu ── */
@@ -163,6 +181,7 @@
 
         <nav class="pt-tabs" id="pt-tabs">
             <button class="pt-tab active" data-tab="dashboard"><i class="fa-solid fa-gauge"></i> Genel Bakış</button>
+            <button class="pt-tab" data-tab="invoices"><i class="fa-solid fa-file-invoice"></i> Faturalar <span class="cnt" id="cnt-invoices">0</span></button>
             <button class="pt-tab" data-tab="open"><i class="fa-solid fa-file-invoice-dollar"></i> Açık Alacaklar <span class="cnt" id="cnt-open">0</span></button>
             <button class="pt-tab" data-tab="payments"><i class="fa-solid fa-money-bill-transfer"></i> Tahsilatlar</button>
             <button class="pt-tab" data-tab="cheques"><i class="fa-solid fa-money-check"></i> Çek Portföyü <span class="cnt" id="cnt-cheques">0</span></button>
@@ -177,20 +196,81 @@
             </div>
             <div class="dash-grid">
                 <div class="section-card">
-                    <div class="section-title"><i class="fa-solid fa-shield-halved" style="color:var(--danger);"></i> Eximbank — dikkat gereken</div>
-                    <div id="dash-exim"></div>
-                </div>
-                <div class="section-card">
-                    <div class="section-title"><i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> Vadesi geçen alacaklar</div>
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> Vadesi geçen alacaklar</span><a href="javascript:void(0)" data-act="goto-tab" data-id="open">Tümü →</a></div>
                     <div id="dash-overdue"></div>
                 </div>
                 <div class="section-card">
-                    <div class="section-title"><i class="fa-solid fa-calendar-day" style="color:var(--warn);"></i> 30 gün içinde vadesi gelecek</div>
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-calendar-day" style="color:var(--warn);"></i> 30 gün içinde vadesi gelecek</span><a href="javascript:void(0)" data-act="goto-tab" data-id="open">Tümü →</a></div>
                     <div id="dash-upcoming"></div>
                 </div>
                 <div class="section-card">
-                    <div class="section-title"><i class="fa-solid fa-list-ol" style="color:var(--info);"></i> Ödeme planı taksitleri &amp; verilen sözler</div>
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-shield-halved" style="color:var(--danger);"></i> Eximbank — dikkat gereken</span><a href="javascript:void(0)" data-act="goto-tab" data-id="eximbank">Tümü →</a></div>
+                    <div id="dash-exim"></div>
+                </div>
+                <div class="section-card">
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-users" style="color:var(--accent);"></i> Müşteri bazında açık alacak</span><a href="javascript:void(0)" data-act="goto-tab" data-id="open">Tümü →</a></div>
+                    <div id="dash-customers"></div>
+                </div>
+                <div class="section-card">
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-file-invoice" style="color:var(--ok);"></i> Son yurtdışı faturalar</span><a href="javascript:void(0)" data-act="goto-tab" data-id="invoices">Tümü →</a></div>
+                    <div id="dash-invoices"></div>
+                </div>
+                <div class="section-card">
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-money-bill-transfer" style="color:var(--ok);"></i> Son tahsilatlar</span><a href="javascript:void(0)" data-act="goto-tab" data-id="payments">Tümü →</a></div>
+                    <div id="dash-payments"></div>
+                </div>
+                <div class="section-card">
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-list-ol" style="color:var(--info);"></i> Ödeme planı taksitleri &amp; verilen sözler</span><a href="javascript:void(0)" data-act="goto-tab" data-id="manual">Tümü →</a></div>
                     <div id="dash-plans"></div>
+                </div>
+                <div class="section-card">
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-money-check" style="color:var(--accent);"></i> Çek vadeleri</span><a href="javascript:void(0)" data-act="goto-tab" data-id="cheques">Tümü →</a></div>
+                    <div id="dash-cheques"></div>
+                </div>
+                <div class="section-card">
+                    <div class="section-title dash-head"><span><i class="fa-solid fa-hourglass-half" style="color:var(--info);"></i> Sevk bekleyen / faturalanmamış</span><a href="javascript:void(0)" data-act="goto-tab" data-id="pending">Tümü →</a></div>
+                    <div id="dash-pending"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ═══════════ FATURALAR ═══════════ -->
+        <section class="pt-panel" id="panel-invoices" hidden>
+            <div class="kpi-grid" id="inv-series"></div>
+            <div class="section-card">
+                <div class="filter-bar">
+                    <div class="pt-field" style="min-width:240px;flex:1;">
+                        <label>Ara</label>
+                        <input id="inv-search" class="pt-input" placeholder="Fatura no, müşteri veya sipariş no…">
+                    </div>
+                    <div class="pt-field">
+                        <label>Yıl</label>
+                        <select id="inv-year" class="pt-select"><option value="">Tümü</option></select>
+                    </div>
+                    <div class="pt-field">
+                        <label>Yurtdışı / Yurtiçi</label>
+                        <select id="inv-series-filter" class="pt-select"><option value="">Tümü</option></select>
+                    </div>
+                    <div class="pt-field">
+                        <label>Para birimi</label>
+                        <select id="inv-currency" class="pt-select"><option value="">Tümü</option></select>
+                    </div>
+                    <div class="pt-field">
+                        <label>Durum</label>
+                        <div class="chip-group" id="inv-status">
+                            <button data-v="" class="active">Tümü</button>
+                            <button data-v="open">Açık</button>
+                            <button data-v="overdue">Vadesi geçen</button>
+                            <button data-v="paid">Ödendi</button>
+                            <button data-v="noinv">Faturası girilmemiş</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="pt-table-wrap pt-scroll" id="inv-table"></div>
+                <div class="hint" style="margin-top:10px;">
+                    Sisteme girilmiş <b>tüm</b> sipariş faturaları — ödenmiş, açık, manuel takipteki ve iptal edilen siparişlerinkiler dahil; en yeni fatura en üstte.
+                    "Faturası girilmemiş": sevk edilmiş ama faturası sisteme girilmemiş siparişler — <i class="fa-solid fa-file-invoice"></i> ile fatura eklenir.
+                    Yurtdışı = IHR serisi. Yurtiçi (IDL, AID…) faturalarını yurtiçi departmanı keser, burada not amaçlıdır. Kartlar yalnızca <b>sisteme girilen</b> faturalardan hesaplanır.
                 </div>
             </div>
         </section>
@@ -239,17 +319,21 @@
                             <option value="customer">Müşteri (A → Z)</option>
                         </select>
                     </div>
+                    <div class="pt-field">
+                        <label>&nbsp;</label>
+                        <button class="pt-btn" id="open-jump-pending" title="Henüz faturalanmamış sipariş bakiyelerine in"><i class="fa-solid fa-arrow-down"></i> Faturalanmamış <span id="open-jump-cnt">0</span></button>
+                    </div>
                 </div>
-                <div class="pt-table-wrap" id="open-table"></div>
+                <div class="pt-table-wrap pt-scroll" id="open-table"></div>
                 <div class="hint" style="margin-top:10px;">
                     Alacak <b>faturayla</b> doğar. Henüz faturalanmamış (sevk edilmemiş) sipariş bakiyeleri bu listede değil, aşağıda ayrı gösterilir.
                     "Vadesiz": peşin / mal mukabili faturalar — süre fatura tarihinden sayılır. Çeke bağlanmış siparişlerde (Insteel) vade <b>çekin vadesidir</b>.
                 </div>
             </div>
 
-            <div class="section-card">
+            <div class="section-card" id="pending-card">
                 <div class="section-title"><i class="fa-solid fa-hourglass-half"></i> Henüz faturalanmamış sipariş bakiyeleri (alacak değil)</div>
-                <div class="pt-table-wrap" id="pending-table"></div>
+                <div class="pt-table-wrap pt-scroll short" id="pending-table"></div>
             </div>
         </section>
 
@@ -280,7 +364,7 @@
                         <button class="pt-btn" id="pay-toggle-all"><i class="fa-solid fa-up-down"></i> Tümünü aç / kapat</button>
                     </div>
                 </div>
-                <div class="pt-table-wrap" id="payments-table"></div>
+                <div class="pt-table-wrap pt-scroll" id="payments-table"></div>
             </div>
         </section>
 
