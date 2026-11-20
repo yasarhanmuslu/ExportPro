@@ -1,7 +1,7 @@
 import { supabase } from '../utils/supabaseClient.js';
 import { isOwner, canView } from '../utils/permissions.js';
 
-const APP_VERSION = 'V: 1.1.44';
+const APP_VERSION = 'V: 1.1.45';
 const ADMIN_TAB = { id: 'admin', label: 'Yönetici', icon: 'fa-user-shield', href: 'admin.html' };
 
 // MENU MODELI
@@ -25,7 +25,7 @@ const MENU = [
             { id: 'call-rotation', label: 'Günlük Arama Listesi',    icon: 'fa-phone-volume',  href: 'call-rotation.html', permissionId: 'customers' },
             { id: 'orders',        label: 'Siparişler',              icon: 'fa-boxes-stacked', href: 'orders.html' },
             { id: 'quotations',    label: 'Teklifler',               icon: 'fa-file-contract', href: 'quotations.html' },
-            { id: 'price-offers',  label: 'Fiyat Teklifi',           icon: 'fa-file-invoice-dollar', href: 'price-offers.html' },
+            { id: 'price-offers',  label: 'Fiyat Teklifi',           icon: 'fa-file-invoice-dollar', href: 'price-offers.html', draft: true },
             { id: 'client-prices', label: 'Müşteri Sabit Fiyatlar',  icon: 'fa-tags',          href: 'client-prices.html' },
             { id: 'credit-notes',  label: 'Credit Notes',            icon: 'fa-file-invoice',  href: 'credit-notes.html' },
             { id: 'payments',      label: 'Ödeme Takibi',            icon: 'fa-circle-dollar-to-slot', href: 'payments.html' },
@@ -42,7 +42,7 @@ const MENU = [
             { id: 'market-analysis',  label: 'Pazar Analizi',    icon: 'fa-globe',                href: 'market-analysis.html' },
         ]
     },
-    { type: 'link', id: 'loading-planner', label: 'Yükleme Planlayıcı', icon: 'fa-truck-ramp-box', href: 'loading-planner.html' },
+    { type: 'link', id: 'loading-planner', label: 'Yükleme Planlayıcı', icon: 'fa-truck-ramp-box', href: 'loading-planner.html', draft: true },
 ];
 
 const HELP_TAB = { id: 'help', label: 'Yardım & Kılavuz', icon: 'fa-circle-question', href: 'help.html' };
@@ -98,8 +98,11 @@ export async function renderNavbar(activeTab, ctx = null) {
     const linkRow = (tab, isChild) => {
         const isActive = tab.id === activeTab;
         const pad = isChild ? 'padding-left:34px;' : '';
+        // draft: modül kullanılabilir ama henüz bitmedi (ör. Fiyat Teklifi — proforma şablonu yarım).
         const badge = tab.soon
             ? `<span style="font-size:9px;background:var(--accent-soft,#FBEEE6);color:var(--accent,#B5651D);padding:1px 6px;border-radius:5px;margin-left:6px;font-family:Verdana,Geneva,sans-serif;">yakında</span>`
+            : tab.draft
+            ? `<span title="Geliştirme sürüyor" style="font-size:9px;background:var(--warn-soft,#FBF1DC);color:var(--warn,#A86A00);padding:1px 6px;border-radius:5px;margin-left:2px;flex-shrink:0;white-space:nowrap;font-family:Verdana,Geneva,sans-serif;">Taslak</span>`
             : '';
         const href = tab.soon ? 'javascript:void(0)' : tab.href;
         return `
