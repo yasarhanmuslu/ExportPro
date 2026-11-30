@@ -4,6 +4,7 @@ import { requireAuth } from './auth/auth.js';
 import { getAccessContext } from './utils/permissions.js';
 import { buildReceivables, isCancelled, isFreeShipment, round2 } from './utils/receivables.js';
 import { buildTopCustomers } from './utils/topCustomers.js';
+import { escapeHtml } from './utils/html.js';
 
 let monthlyChartInstance = null;
 let currencyChartInstance = null;
@@ -373,11 +374,11 @@ function renderRecentOrders(orders) {
         const date    = o.order_date ? new Date(o.order_date).toLocaleDateString('tr-TR', { day:'2-digit', month:'2-digit' }) : '—';
         const amount  = parseFloat(o.total_amount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 0 });
         const symbol  = currencySymbols[o.currency] || o.currency || '';
-        const prodBadge = getProdBadge(o.production_status);
+        const prodBadge = getOrderStatusBadge(o);
         return `<tr class="border-b border-[#F0EBE0] hover:bg-[#FDFBF7] transition-colors cursor-pointer" onclick="window.location.href='orders.html'">
-            <td class="py-1.5 pr-2 text-xs text-[#1C1A17] font-medium truncate max-w-[90px]">${company}</td>
+            <td class="py-1.5 pr-2 text-xs text-[#1C1A17] font-medium truncate max-w-[90px]">${escapeHtml(company)}</td>
             <td class="py-1.5 pr-2 text-xs text-[#968B7A] font-mono">${date}</td>
-            <td class="py-1.5 pr-2 text-xs text-right font-mono text-[#2D4A3E]">${amount} <span class="text-[10px]">${symbol}</span></td>
+            <td class="py-1.5 pr-2 text-xs text-right font-mono text-[#2D4A3E]">${amount} <span class="text-[10px]">${escapeHtml(symbol)}</span></td>
             <td class="py-1.5 text-right">${prodBadge}</td>
         </tr>`;
     }).join('');
@@ -399,9 +400,9 @@ function renderRecentQuotations(quotations) {
         const symbol  = currencySymbols[q.currency] || q.currency || '';
         const badge   = getQuoteBadge(q.status);
         return `<tr class="border-b border-[#F0EBE0] hover:bg-[#FDFBF7] transition-colors cursor-pointer" onclick="window.location.href='quotations.html'">
-            <td class="py-1.5 pr-2 text-xs text-[#1C1A17] font-medium truncate max-w-[90px]">${company}</td>
+            <td class="py-1.5 pr-2 text-xs text-[#1C1A17] font-medium truncate max-w-[90px]">${escapeHtml(company)}</td>
             <td class="py-1.5 pr-2 text-xs text-[#968B7A] font-mono">${date}</td>
-            <td class="py-1.5 pr-2 text-xs text-right font-mono text-[#2D4A3E]">${amount} <span class="text-[10px]">${symbol}</span></td>
+            <td class="py-1.5 pr-2 text-xs text-right font-mono text-[#2D4A3E]">${amount} <span class="text-[10px]">${escapeHtml(symbol)}</span></td>
             <td class="py-1.5 text-right">${badge}</td>
         </tr>`;
     }).join('');
@@ -523,8 +524,8 @@ function renderTopCustomersList() {
         const pct     = maxVal > 0 ? Math.round((total / maxVal) * 100) : 0;
         return `<div class="mb-2">
             <div class="flex justify-between items-center mb-0.5">
-                <span class="text-xs text-[#1C1A17] font-medium truncate max-w-[120px]">${i+1}. ${name}</span>
-                <span class="text-[10px] text-[#968B7A]">${country} · ${money(total, 0)} ${sym(topCustomersCurrency)}</span>
+                <span class="text-xs text-[#1C1A17] font-medium truncate max-w-[120px]">${i+1}. ${escapeHtml(name)}</span>
+                <span class="text-[10px] text-[#968B7A]">${escapeHtml(country)} · ${money(total, 0)} ${sym(topCustomersCurrency)}</span>
             </div>
             <div class="w-full h-1 rounded-full bg-[#F0EBE0] overflow-hidden">
                 <div class="h-full rounded-full transition-all" style="width:${pct}%;background:${colors[i]};"></div>
@@ -622,15 +623,34 @@ function renderCharts(orders) {
 }
 
 // ── BADGE HELPERS ─────────────────────────────────────────────────────────────
-function getProdBadge(status) {
-    const map = {
-        'Üretimde':   { bg: '#EBF4EF', color: '#2D4A3E', label: 'Üretimde' },
-        'Bekliyor':   { bg: '#FEF3C7', color: '#92400E', label: 'Bekliyor' },
-        'Tamamlandı': { bg: '#F0F4FF', color: '#3F5C7A', label: 'Tamam' },
-        'İptal':      { bg: '#FEE2E2', color: '#9F3D3D', label: 'İptal' },
-    };
-    const s = map[status] || { bg: '#F0EBE0', color: '#968B7A', label: status || '—' };
-    return `<span style="background:${s.bg};color:${s.color};font-size:9px;font-weight:600;padding:1px 6px;border-radius:4px;letter-spacing:0.04em;">${s.label}</span>`;
+// Sipariş durumu orders.js ile aynı kaynaktan: status_tags dizisi (eski tekil
+// order_status yedek). Birden çok etiket varsa en belirleyici olan gösterilir.
+// (Eski kod artık hiç doldurulmayan production_status alanını okuyordu → hep "—".)
+const ORDER_TAG_PRIORITY = [
+    'İptal', 'Gecikme', 'Teslim Edildi', 'Ödeme Tamamlandı', 'Bakiye Bekliyor',
+    'Sevk Edildi', 'Sevke Hazır', 'Üretimde', 'Üretime Hazır', 'Yeni Müşteri', 'Devam Ediyor',
+];
+const ORDER_TAG_STYLE = {
+    'İptal':            { bg: '#FEE2E2', color: '#9F3D3D' },
+    'Gecikme':          { bg: '#FEE2E2', color: '#9F3D3D' },
+    'Teslim Edildi':    { bg: '#F0F4FF', color: '#3F5C7A' },
+    'Ödeme Tamamlandı': { bg: '#EBF4EF', color: '#2D4A3E' },
+    'Bakiye Bekliyor':  { bg: '#FEF3C7', color: '#92400E' },
+    'Sevk Edildi':      { bg: '#F0F4FF', color: '#3F5C7A' },
+    'Sevke Hazır':      { bg: '#E6F4F1', color: '#1F6F5F' },
+    'Üretimde':         { bg: '#EBF4EF', color: '#2D4A3E' },
+    'Üretime Hazır':    { bg: '#EBF4EF', color: '#2D4A3E' },
+    'Yeni Müşteri':     { bg: '#F3EEFB', color: '#6B4FA0' },
+    'Devam Ediyor':     { bg: '#FEF3C7', color: '#92400E' },
+};
+function getOrderStatusBadge(order) {
+    const tags = (order.status_tags && order.status_tags.length > 0)
+        ? order.status_tags
+        : (order.order_status ? [order.order_status] : []);
+    const status = ORDER_TAG_PRIORITY.find(t => tags.includes(t)) || tags[0] || '';
+    const s = ORDER_TAG_STYLE[status] || { bg: '#F0EBE0', color: '#968B7A' };
+    const extra = tags.length > 1 ? ` title="${escapeHtml(tags.join(' · '))}"` : '';
+    return `<span${extra} style="background:${s.bg};color:${s.color};font-size:9px;font-weight:600;padding:1px 6px;border-radius:4px;letter-spacing:0.04em;white-space:nowrap;">${escapeHtml(status || '—')}</span>`;
 }
 
 function getQuoteBadge(status) {

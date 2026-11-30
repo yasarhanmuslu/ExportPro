@@ -4,6 +4,8 @@ import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
 import { logChange } from './utils/auditLog.js';
+import { localISODate } from './utils/dates.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 import {
     styleHeaderRow, safeSheetName, downloadWorkbook, xlBorder, safeFileNamePart,
     XL_HEADER_BG, XL_ROW_BG, XL_TEXT, XL_ACCENT_FG,
@@ -282,11 +284,11 @@ function resolveCustomer(text) {
 // Ürün kataloğu — Ürün Kartları (urunler) tek doğruluk kaynağı.
 async function fetchProductOptions() {
     try {
-        const { data, error } = await supabase
+        const { data, error } = await fetchAllRows(() => supabase
             .from('urunler')
             .select('id, stok_kodu, stok_adi_1, stok_adi_2, resim_path')
             .eq('user_id', ctx.ownerId)
-            .order('stok_kodu', { ascending: true });
+            .order('stok_kodu', { ascending: true }));
         if (error) throw error;
         globalProductOptions = data || [];
 
@@ -1223,7 +1225,7 @@ async function exportToExcel() {
         ws.views = [{ state: 'frozen', ySplit: 4 }];
     });
 
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = localISODate();
     const name = groups.length === 1
         ? `Fiyat_${safeFileNamePart(groups[0].company_name)}_${stamp}.xlsx`
         : `Musteri_Sabit_Fiyatlar_${groups.length}_Musteri_${stamp}.xlsx`;
@@ -1426,7 +1428,7 @@ async function exportCompareToExcel() {
     });
 
     ws.views = [{ state: 'frozen', xSplit: 3, ySplit: 4 }];
-    await downloadWorkbook(wb, `Fiyat_Karsilastirma_${groups.length}_Musteri_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await downloadWorkbook(wb, `Fiyat_Karsilastirma_${groups.length}_Musteri_${localISODate()}.xlsx`);
 }
 
 // ─── KART SEÇİMİ ─────────────────────────────────────────────
@@ -1470,14 +1472,14 @@ const EXCLUDED_STATUS = 'İptal';
 
 async function fetchOrdersAndItems() {
     const [ordersRes, itemsRes] = await Promise.all([
-        supabase.from('orders')
+        fetchAllRows(() => supabase.from('orders')
             .select('id, customer_id, order_date, currency, payment_method, status_tags')
-            .eq('user_id', ctx.ownerId),
+            .eq('user_id', ctx.ownerId)),
         // '*' bilinçli: is_free / cn_adjusted kolonları SQL 016 ile geliyor, henüz
         // çalıştırılmamış olabilir — kolon adı tek tek yazılsa sorgu hata verirdi.
-        supabase.from('order_items')
+        fetchAllRows(() => supabase.from('order_items')
             .select('*')
-            .eq('user_id', ctx.ownerId),
+            .eq('user_id', ctx.ownerId)),
     ]);
     if (ordersRes.error) throw ordersRes.error;
     if (itemsRes.error) throw itemsRes.error;

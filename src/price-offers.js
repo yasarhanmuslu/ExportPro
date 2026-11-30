@@ -21,6 +21,7 @@ import {
     itemFromProduct, formatDate, offerFileBase,
 } from './utils/offerLabels.js';
 import { buildOfferPdf, buildOfferExcel, loadImageData } from './utils/offerExport.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 
 const MODULE_ID = 'price-offers';
 const BUCKET_URUN_RESIM = 'urun-resimleri';
@@ -90,11 +91,11 @@ async function fetchOffers() {
 }
 
 async function fetchProducts() {
-    const { data, error } = await supabase
+    const { data, error } = await fetchAllRows(() => supabase
         .from('urunler')
         .select('id, stok_kodu, stok_adi_1, stok_adi_2, urun_turu, urun_grubu, seri_adi, fonksiyon_1, fonksiyon_2, fonksiyon_3, renk, palet_adedi, resim_path')
         .eq('user_id', ctx.ownerId)
-        .order('stok_kodu', { ascending: true });
+        .order('stok_kodu', { ascending: true }));
     if (error) { console.error('Ürünler yüklenemedi:', error.message); return; }
     products = data || [];
     productByCode = new Map(products.map(p => [normCode(p.stok_kodu), p]));

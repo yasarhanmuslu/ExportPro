@@ -3,8 +3,11 @@ import { renderNavbar } from './components/navbar.js';
 import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
+import { lockedSubmit } from './utils/submitLock.js';
 import { logChange } from './utils/auditLog.js';
 import { DEFECTS, defectLabel, matchDefect } from './utils/defectCatalog.js';
+import { localISODate } from './utils/dates.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 import {
     styleHeaderRow, styleDataRow, addTitleBlock, downloadWorkbook,
     XL_HEADER_BG, XL_FONT,
@@ -130,10 +133,10 @@ function selectCustomer(id, { applyCurrency = false } = {}) {
 // Gerçek ürün kataloğu `urunler`. (Eski kod var olmayan bir `products` tablosunu
 // sorguluyordu; bu yüzden ürün seçimi hiç çalışmıyordu.)
 async function fetchProducts() {
-    const { data, error } = await supabase
+    const { data, error } = await fetchAllRows(() => supabase
         .from('urunler')
         .select('id, stok_kodu, stok_adi_1, stok_adi_2')
-        .order('stok_kodu', { ascending: true });
+        .order('stok_kodu', { ascending: true }));
     if (error) { console.error('Ürün kataloğu yüklenemedi:', error.message); return; }
     globalProducts = data || [];
 }
@@ -871,7 +874,7 @@ function openModalForCreate() {
     document.getElementById('cn-customer-search').value = '';
     document.getElementById('cn-customer-select').value = '';
     document.getElementById('cn_no').value = nextCnNo();
-    document.getElementById('cn_date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('cn_date').value = localISODate();
     document.getElementById('cn_currency').value = 'EUR';
     document.getElementById('cn_process_status').value = 'İncelemede';
     document.getElementById('cn_total_amount').value = '';
@@ -1584,7 +1587,7 @@ async function exportToExcel() {
     ws.views = [{ state: 'frozen', ySplit: titleRows + 1 }];
     ws.autoFilter = { from: { row: titleRows + 1, column: 1 }, to: { row: titleRows + 1, column: headers.length } };
 
-    await downloadWorkbook(wb, `Credit_Notes_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await downloadWorkbook(wb, `Credit_Notes_${localISODate()}.xlsx`);
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -1594,7 +1597,8 @@ function initEventListeners() {
     document.getElementById('btn-open-cn-modal').addEventListener('click', openModalForCreate);
     document.getElementById('btn-close-cn-modal').addEventListener('click', closeModal);
     document.getElementById('btn-cn-cancel').addEventListener('click', closeModal);
-    document.getElementById('cn-form').addEventListener('submit', handleSubmit);
+    const cnForm = document.getElementById('cn-form');
+    cnForm.addEventListener('submit', lockedSubmit('cn-save', cnForm, handleSubmit));
     document.getElementById('btn-delete-cn').addEventListener('click', handleDelete);
     document.getElementById('btn-add-item-row').addEventListener('click', () => { addItemRow(); refreshTotals(); });
 

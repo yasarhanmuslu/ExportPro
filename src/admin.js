@@ -4,6 +4,7 @@ import { supabase } from './utils/supabaseClient.js';
 import { getAccessContext, isOwner, MODULES } from './utils/permissions.js';
 import { logChange } from './utils/auditLog.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
+import { escapeHtml } from './utils/html.js';
 
 let ctx = null;
 let users = [];
@@ -110,14 +111,14 @@ function renderUsersTab() {
             const current = (permsMap[u.id] && permsMap[u.id][m.id]) || 'none';
             return `
                 <td>
-                    <select data-user="${u.id}" data-module="${m.id}" style="font-size:11px;padding:3px 4px;border:1px solid var(--border,#E4DDCE);border-radius:4px;background:var(--surface,#fff);color:var(--ink-1,#1C1A17);">
+                    <select data-user="${escapeHtml(u.id)}" data-module="${m.id}" style="font-size:11px;padding:3px 4px;border:1px solid var(--border,#E4DDCE);border-radius:4px;background:var(--surface,#fff);color:var(--ink-1,#1C1A17);">
                         <option value="none" ${current === 'none' ? 'selected' : ''}>Yok</option>
                         <option value="view" ${current === 'view' ? 'selected' : ''}>Görüntüle</option>
                         <option value="edit" ${current === 'edit' ? 'selected' : ''}>Düzenle</option>
                     </select>
                 </td>`;
         }).join('');
-        return `<tr><td>${u.email}</td>${cells}</tr>`;
+        return `<tr><td>${escapeHtml(u.email)}</td>${cells}</tr>`;
     }).join('');
 
     content.innerHTML = `
@@ -227,10 +228,10 @@ function renderAuditTab() {
         document.getElementById('audit-tbody').innerHTML = filtered.map(r => `
             <tr class="audit-row ${!r.read_at ? 'unread' : ''}">
                 <td>${new Date(r.created_at).toLocaleString('tr-TR')}</td>
-                <td>${r.user_email || '—'}</td>
-                <td>${moduleLabel(r.module_id)}</td>
-                <td>${actionLabel[r.action] || r.action}</td>
-                <td>${r.summary || ''}</td>
+                <td>${escapeHtml(r.user_email || '—')}</td>
+                <td>${escapeHtml(moduleLabel(r.module_id))}</td>
+                <td>${escapeHtml(actionLabel[r.action] || r.action)}</td>
+                <td>${escapeHtml(r.summary || '')}</td>
             </tr>
         `).join('') || `<tr><td colspan="5" style="padding:20px;text-align:center;color:var(--ink-3,#968B7A);">Kayıt bulunamadı.</td></tr>`;
     };

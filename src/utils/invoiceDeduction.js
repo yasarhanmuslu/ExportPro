@@ -88,17 +88,28 @@ export function createInvoiceDeduction({ table, supabase, parseAmount, docLabel,
      * kalabalıklaştırmasın.
      * @returns {{ expected:number, ok:boolean, warning:string }}
      */
-    function render({ itemsTotal, docTotal, currency }) {
+    // vatRate: "KDV Dahil" tiki işaretli siparişte 0.20 — sipariş tutarı KDV dahil,
+    // kalem fiyatları KDV hariç. İndirim KDV matrahından düşülür:
+    // beklenen = (kalem toplamı − indirim) × (1 + KDV). Teklifler bunu göndermez (0).
+    function render({ itemsTotal, docTotal, currency, vatRate = 0 }) {
         const deduction = value();
-        const expected  = itemsTotal - deduction;
-        const ok        = docTotal > 0 && Math.abs(expected - docTotal) <= 0.01;
+        const net       = itemsTotal - deduction;
+        const vat       = vatRate > 0 ? Math.round(net * vatRate * 100) / 100 : 0;
+        const expected  = net + vat;
+        // KDV satır bazında yuvarlandığı için faturada birkaç kuruş fark normaldir
+        // (canlı veride en büyüğü 0,18 ₺) — KDV'li siparişte 1 birime kadar tolere edilir.
+        const tolerance = vatRate > 0 ? 1 : 0.01;
+        const ok        = docTotal > 0 && Math.abs(expected - docTotal) <= tolerance;
         const cur       = SYMBOLS[currency] || currency || '';
         const eq        = document.getElementById('deduction-equation');
 
         if (eq) {
-            if (deduction > 0) {
+            if (deduction > 0 || vat > 0) {
                 eq.classList.remove('hidden');
-                eq.innerHTML = `Kalem toplamı <strong>${fmtAmount(itemsTotal)}</strong> &minus; fatura altı indirim <strong>${fmtAmount(deduction)}</strong> = <strong>${fmtAmount(expected)} ${cur}</strong>`
+                eq.innerHTML = `Kalem toplamı <strong>${fmtAmount(itemsTotal)}</strong>`
+                    + (deduction > 0 ? ` &minus; fatura altı indirim <strong>${fmtAmount(deduction)}</strong>` : '')
+                    + (vat > 0 ? ` + KDV %${Math.round(vatRate * 100)} <strong>${fmtAmount(vat)}</strong>` : '')
+                    + ` = <strong>${fmtAmount(expected)} ${cur}</strong>`
                     + (docTotal > 0
                         ? (ok
                             ? ` <span style="color:#166534;font-weight:700;"><i class="fa-solid fa-check"></i> ${docLabel} tutarıyla uyuşuyor</span>`
@@ -112,7 +123,9 @@ export function createInvoiceDeduction({ table, supabase, parseAmount, docLabel,
 
         const warning = (docTotal > 0 && !ok)
             ? `⚠ Kalem toplamı (${fmtAmount(itemsTotal)})`
-              + (deduction > 0 ? ` (fatura altı indirim ${fmtAmount(deduction)} düşüldükten sonra ${fmtAmount(expected)})` : '')
+              + (deduction > 0 || vat > 0
+                  ? ` (${[deduction > 0 ? `fatura altı indirim ${fmtAmount(deduction)} düşülüp` : '', vat > 0 ? `KDV ${fmtAmount(vat)} eklenince` : ''].filter(Boolean).join(', ')} ${fmtAmount(expected)})`
+                  : '')
               + ` ${docLabel} tutarından (${fmtAmount(docTotal)}) farklı!`
             : '';
 

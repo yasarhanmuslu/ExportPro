@@ -5,6 +5,7 @@ import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog, showPromptDialog } from './utils/dialogs.js';
 import { attachProductAutocomplete, closeProductPicker } from './utils/productPicker.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
+import { lockedSubmit, runLocked } from './utils/submitLock.js';
 import { logChange } from './utils/auditLog.js';
 import {
     parseProformaPdf, findItemMismatches, formatMismatchList,
@@ -12,6 +13,8 @@ import {
 } from './utils/proformaPdf.js';
 import { createPriceFlags, flagPayload, flagDefaults } from './utils/priceFlags.js';
 import { createInvoiceDeduction, fmtAmount } from './utils/invoiceDeduction.js';
+import { localISODate } from './utils/dates.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 
 // ── DURUM LİSTESİ ─────────────────────────────────────────────────────────────
 const STATUS_LIST = [
@@ -85,10 +88,10 @@ async function fetchCustomersData() {
 
 async function fetchProductsData() {
     try {
-        const { data, error } = await supabase
+        const { data, error } = await fetchAllRows(() => supabase
             .from('urunler')
             .select('id, stok_kodu, stok_adi_1, stok_adi_2, seri_adi, renk, fonksiyon_1, fonksiyon_2, fonksiyon_3')
-            .order('stok_adi_1', { ascending: true });
+            .order('stok_adi_1', { ascending: true }));
         if (error) throw error;
         globalProducts = data || [];
     } catch (err) {
@@ -105,7 +108,7 @@ async function fetchQuotationsData() {
         if (error) throw error;
 
         // Geçerlilik tarihi geçmiş & hâlâ Bekliyor olanları görsel olarak "Süresi Doldu" göster
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localISODate();
         globalQuotations = (data || []).map(q => {
             if (q.status === 'Bekliyor' && q.valid_until && q.valid_until < today) {
                 return { ...q, status: 'Süresi Doldu', _expired: true };
@@ -299,7 +302,7 @@ async function maybeUpdateCustomerStatus(customerId, fromStatus, toStatus, noteT
         if (error || !cust || cust.status !== fromStatus) return;
 
         const notes = parseHistoryNotesLocal(cust.history_notes);
-        notes.push({ date: new Date().toISOString().slice(0, 10), note: `[Sistem] ${noteText}` });
+        notes.push({ date: localISODate(), note: `[Sistem] ${noteText}` });
 
         const { error: updErr } = await supabase
             .from('customers')
@@ -326,7 +329,7 @@ function openModalForCreate() {
     document.getElementById('quotation-id').value = '';
     document.getElementById('customer-search-input').value = '';
     document.getElementById('quotation-customer-select').value = '';
-    document.getElementById('quotation_date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('quotation_date').value = localISODate();
     document.getElementById('q_status').value = 'Bekliyor';
     document.getElementById('quotation-modal-title').textContent = 'Yeni Teklif Girişi';
     document.querySelector('#quotation-modal .modal-title i').className = 'fa-solid fa-file-circle-plus';
@@ -634,7 +637,7 @@ async function handleSendToOrder() {
             user_id:            userId,
             customer_id:        customerId,
             order_number:       orderNumber,
-            order_date:         new Date().toISOString().slice(0, 10),
+            order_date:         localISODate(),
             order_type:         orderType,
             currency,
             total_amount,
@@ -652,11 +655,6 @@ async function handleSendToOrder() {
 
         const { data: orderData, error: oErr } = await supabase.from('orders').insert([orderPayload]).select().single();
         if (oErr) throw oErr;
-
-        await maybeUpdateCustomerStatus(
-            customerId, 'Potansiyel', 'Aktif',
-            'Sipariş oluşturulduğu için durum Potansiyel\'ten Aktif\'e güncellendi.'
-        );
 
         // Teklif kalemlerini sipariş kalemlerine kopyala
         const orderItems = quotationItemsBuffer
@@ -677,14 +675,39 @@ async function handleSendToOrder() {
             }));
 
         if (orderItems.length > 0) {
+            // Tek insert = tek işlem: kalemlerin ya hepsi yazılır ya hiçbiri.
             const { error: iErr } = await supabase.from('order_items').insert(orderItems);
-            if (iErr) throw iErr;
+            if (iErr) {
+                // Geri al: kalemsiz sipariş bırakma. Teklif yerinde kaldığı için
+                // kullanıcı sorunu giderip yeniden gönderebilir (mükerrer sipariş oluşmaz).
+                const { error: rbErr } = await supabase.from('orders').delete().eq('id', orderData.id);
+                if (rbErr) {
+                    throw new Error(`Kalemler yazılamadı (${iErr.message}) ve oluşturulan ${orderData.order_number || ''} siparişi geri alınamadı (${rbErr.message}). Lütfen Siparişler modülünden bu siparişi kontrol edip silin.`);
+                }
+                throw new Error(`Kalemler yazılamadı, sipariş geri alındı; teklif değişmedi. Ayrıntı: ${iErr.message}`);
+            }
         }
 
-        // Teklifi kalıcı olarak sil (kalemler dahil)
-        await supabase.from('quotation_items').delete().eq('quotation_id', currentQuotationId);
-        const { error: delErr } = await supabase.from('quotations').delete().eq('id', currentQuotationId).eq('user_id', userId);
-        if (delErr) throw delErr;
+        // Müşteri durumu ancak sipariş tamamlandıktan sonra güncellenir (geri alma
+        // durumunda Potansiyel müşteri boşuna Aktif'e geçmesin).
+        await maybeUpdateCustomerStatus(
+            customerId, 'Potansiyel', 'Aktif',
+            'Sipariş oluşturulduğu için durum Potansiyel\'ten Aktif\'e güncellendi.'
+        );
+
+        // Teklifi kalıcı olarak sil (kalemler dahil). Sipariş artık tam; buradaki bir
+        // hata siparişi bozmaz, yalnızca teklifin elle silinmesi gerekir.
+        const { error: qiErr } = await supabase.from('quotation_items').delete().eq('quotation_id', currentQuotationId);
+        const { error: delErr } = qiErr
+            ? { error: qiErr }
+            : await supabase.from('quotations').delete().eq('id', currentQuotationId).eq('user_id', userId);
+        if (delErr) {
+            logChange({ ctx, moduleId: 'orders', action: 'create', summary: `Teklif ${quotationNumber || q.id} siparişe dönüştürüldü: ${orderData.order_number || orderData.id}` });
+            await showAlertDialog(`Sipariş oluşturuldu: ${orderData.order_number || orderData.id}\n\nAncak teklif listeden silinemedi (${delErr.message}). Mükerrer sipariş oluşmaması için teklifi tekrar "Siparişe Gönder"meyin; elle silin.`, { variant: 'warn', title: 'Kısmen Tamamlandı' });
+            closeQuotationModal();
+            await fetchQuotationsData();
+            return;
+        }
 
         logChange({ ctx, moduleId: 'orders', action: 'create', summary: `Teklif ${quotationNumber || q.id} siparişe dönüştürüldü: ${orderData.order_number || orderData.id}` });
         logChange({ ctx, moduleId: 'quotations', action: 'delete', summary: `Teklif siparişe dönüştürülüp silindi: ${quotationNumber || q.id}` });
@@ -694,7 +717,7 @@ async function handleSendToOrder() {
         await fetchQuotationsData();
     } catch (err) {
         console.error('Siparişe gönderilemedi:', err.message);
-        await showAlertDialog('Hata: ' + err.message + '\n\nSipariş oluşturulmuş olabilir, lütfen sipariş modülünü kontrol edin.', { variant: 'danger', title: 'Hata' });
+        await showAlertDialog('Hata: ' + err.message, { variant: 'danger', title: 'Hata' });
     }
 }
 
@@ -1137,9 +1160,12 @@ function initEventListeners() {
     document.getElementById('btn-open-quotation-modal').addEventListener('click', openModalForCreate);
     document.getElementById('btn-close-quotation-modal').addEventListener('click', closeQuotationModal);
     document.getElementById('btn-quotation-cancel').addEventListener('click', closeQuotationModal);
-    document.getElementById('quotation-form').addEventListener('submit', handleQuotationSubmit);
+    const quotationForm = document.getElementById('quotation-form');
+    const sendToOrderBtn = document.getElementById('btn-send-to-order');
+    quotationForm.addEventListener('submit', lockedSubmit('quotation', quotationForm, handleQuotationSubmit, [sendToOrderBtn]));
     document.getElementById('btn-delete-quotation').addEventListener('click', handleDeleteQuotation);
-    document.getElementById('btn-send-to-order').addEventListener('click', handleSendToOrder);
+    sendToOrderBtn.addEventListener('click', () => runLocked('quotation',
+        [sendToOrderBtn, ...quotationForm.querySelectorAll('button[type="submit"]')], handleSendToOrder));
     document.getElementById('quotation-search-input').addEventListener('input', applyFilters);
     document.getElementById('filter-quotation-currency').addEventListener('change', applyFilters);
     document.getElementById('filter-quotation-status').addEventListener('change', applyFilters);

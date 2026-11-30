@@ -86,9 +86,13 @@ export function buildOrderReconciliation({ orders, items, year, currencyAllowed,
             if (Math.abs(orderItemsTotal - tot) > 0.5) {
                 const ratio = orderItemsTotal > 0 ? tot / orderItemsTotal : 0;
                 const deduction = parseFloat(o.invoice_deduction) || 0;
+                // "KDV Dahil" tiki (SQL 044) işaretliyse beklenen tutar kesin bilinir:
+                // (kalem − indirim) × 1,20. KDV satır bazında yuvarlandığından 1 birim tolerans.
+                const vatExpected = (orderItemsTotal - deduction) * (1 + VAT_RATE);
+                if (o.vat_included === true && Math.abs(vatExpected - tot) <= 1) vatOrders.push(o);
                 // Fatura altı indirim girilmişse fark AÇIKLANMIŞTIR: kalem
                 // fiyatlarına dokunulmadan CN tutarı faturadan düşülmüştür.
-                if (deduction > 0 && Math.abs(orderItemsTotal - deduction - tot) <= 0.5) deductionOrders.push(o);
+                else if (deduction > 0 && Math.abs(orderItemsTotal - deduction - tot) <= 0.5) deductionOrders.push(o);
                 else if (Math.abs(ratio - (1 + VAT_RATE)) <= VAT_TOLERANCE) vatOrders.push(o);
                 else mismatched.push(o);
             }

@@ -20,8 +20,10 @@ import { renderNavbar } from './components/navbar.js';
 import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
+import { lockedSubmit } from './utils/submitLock.js';
 import { logChange } from './utils/auditLog.js';
 import { getRegion, parseHistoryNotes } from './utils/customerHelpers.js';
+import { localISODate } from './utils/dates.js';
 
 // Global Müşteri Hafızası
 let globalCustomers = [];
@@ -256,7 +258,8 @@ function initEventListeners() {
     document.getElementById('btn-open-modal').addEventListener('click', () => openModalForCreate());
     document.getElementById('btn-close-modal').addEventListener('click', closeModal);
     document.getElementById('btn-cancel').addEventListener('click', closeModal);
-    document.getElementById('customer-form').addEventListener('submit', handleFormSubmit);
+    const customerForm = document.getElementById('customer-form');
+    customerForm.addEventListener('submit', lockedSubmit('customer-save', customerForm, handleFormSubmit));
     document.getElementById('btn-delete-customer').addEventListener('click', handleDeleteCustomer);
     document.getElementById('search-input').addEventListener('input', applyFilters);
     document.getElementById('filter-region').addEventListener('change', applyFilters);
@@ -456,7 +459,7 @@ function autoGrow(el) {
 }
 
 function addHistoryRow() {
-    historyNotes.push({ date: new Date().toISOString().slice(0, 10), note: '' });
+    historyNotes.push({ date: localISODate(), note: '' });
     editingNotes.add(historyNotes.length - 1);
     renderHistoryRows();
     document.querySelector(`#history-rows .note-edit textarea[data-idx="${historyNotes.length - 1}"]`)?.focus();
@@ -1066,5 +1069,5 @@ async function exportCustomersToExcel() {
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Müşteriler');
-    XLSX.writeFile(wb, `Export_Musteri_Arsivi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `Export_Musteri_Arsivi_${localISODate()}.xlsx`);
 }

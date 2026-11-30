@@ -15,6 +15,8 @@ import {
     XL_HEADER_BG, XL_FONT,
 } from './utils/excelStyle.js';
 import './theme.js';
+import { localISODate } from './utils/dates.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 
 // ── State ───────────────────────────────────────────────────────
 let allProducts = [];
@@ -59,10 +61,10 @@ init();
 // ── Data Loading ────────────────────────────────────────────────
 async function loadProducts() {
     try {
-        const { data, error } = await supabase
+        const { data, error } = await fetchAllRows(() => supabase
             .from('urunler')
             .select('*')
-            .order('stok_kodu', { ascending: true });
+            .order('stok_kodu', { ascending: true }));
 
         if (error) throw error;
         allProducts = data || [];
@@ -1098,7 +1100,7 @@ async function exportToExcel() {
     ws.views = [{ state: 'frozen', xSplit: 1, ySplit: titleRows + 1 }];
     ws.autoFilter = { from: { row: titleRows + 1, column: 1 }, to: { row: titleRows + 1, column: headers.length } };
 
-    await downloadWorkbook(wb, `Urun_Kartlari_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await downloadWorkbook(wb, `Urun_Kartlari_${localISODate()}.xlsx`);
 }
 
 // ── Event Bindings ──────────────────────────────────────────────

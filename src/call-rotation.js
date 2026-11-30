@@ -8,6 +8,7 @@ import { showAlertDialog, showPromptDialog } from './utils/dialogs.js';
 import { getAccessContext, guardModuleAccess, canEdit, isOwner } from './utils/permissions.js';
 import { logChange } from './utils/auditLog.js';
 import { getRegion, parseHistoryNotes } from './utils/customerHelpers.js';
+import { localISODate } from './utils/dates.js';
 
 const JITTER_RANGE_MS = 3 * 24 * 60 * 60 * 1000; // ±3 gün
 
@@ -108,7 +109,7 @@ async function drawTodayList(region) {
             if (qErr) throw qErr;
             if (oErr) throw oErr;
 
-            const today = new Date().toISOString().slice(0, 10);
+            const today = localISODate();
             openQuoteIds = new Set(
                 (quotes || [])
                     .filter(q => q.status === 'Bekliyor' && (!q.valid_until || q.valid_until >= today))
@@ -126,7 +127,7 @@ async function drawTodayList(region) {
 
         const eligible = pool.filter(c => !openQuoteIds.has(c.id) && !openOrderIds.has(c.id));
 
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = localISODate();
         const seedBase = `${todayStr}|${region}|${ctx.userId}`;
         const ranked = eligible
             .map(c => ({ ...c, _sortKey: baseSortMs(c.last_called_at, todayStr) + jitterMs(`${seedBase}|${c.id}`) }))
@@ -174,7 +175,7 @@ function sectionHtml(label, statusValue, items, pool, todayStr) {
 
 function renderList() {
     const container = document.getElementById('call-rotation-container');
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = localISODate();
 
     if (poolPasif.length === 0 && poolAktif.length === 0) {
         container.innerHTML = emptyState('Bu bölgede uygun müşteri bulunamadı (tümü teklif/sipariş sürecinde olabilir).', 'fa-circle-check');
@@ -311,7 +312,7 @@ async function markCustomerContacted(customerId, kind) {
     const now = new Date();
     const prefix = kind === 'message' ? '[Mesaj] ' : `[Arama - ${formatDate(now.toISOString())}] `;
     const notes = parseHistoryNotes(item.history_notes);
-    notes.push({ date: now.toISOString().slice(0, 10), note: prefix + noteText });
+    notes.push({ date: localISODate(now), note: prefix + noteText });
     const nowIso = now.toISOString();
 
     try {
@@ -440,7 +441,7 @@ function autoGrowNote(el) {
 }
 
 function addNoteRow() {
-    notesBuffer.push({ date: new Date().toISOString().slice(0, 10), note: '' });
+    notesBuffer.push({ date: localISODate(), note: '' });
     renderNotesList();
     const wrap = document.getElementById('notes-list');
     const last = wrap.querySelector(`.note-row[data-idx="${notesBuffer.length - 1}"] textarea`);

@@ -4,6 +4,8 @@ import { requireAuth } from './auth/auth.js';
 import { getAccessContext, guardModuleAccess, canEdit, applyEditLock } from './utils/permissions.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { resolveCatalogSection, compareCatalogGroups, orderedCatalogSections } from './utils/catalogOrder.js';
+import { localISODate } from './utils/dates.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 
 // ── Global State ──────────────────────────────────────────────
 let globalProducts = [];   // DB'den gelen price_list satırları (+ _displayName/_matched)
@@ -67,10 +69,10 @@ async function fetchUrunlerMap() {
     try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return;
-        const { data, error } = await supabase
+        const { data, error } = await fetchAllRows(() => supabase
             .from('urunler')
             .select('id, stok_kodu, stok_adi_1, urun_grubu, renk')
-            .eq('user_id', ctx.ownerId);
+            .eq('user_id', ctx.ownerId));
         if (error) throw error;
 
         urunlerMap = new Map();
@@ -613,7 +615,7 @@ async function exportExcel() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `FiyatRobotu_${currentTab.toUpperCase()}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.download = `FiyatRobotu_${currentTab.toUpperCase()}_${localISODate()}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

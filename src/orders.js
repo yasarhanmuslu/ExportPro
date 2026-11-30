@@ -5,6 +5,8 @@ import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { attachProductAutocomplete, closeProductPicker } from './utils/productPicker.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
+import { lockedSubmit } from './utils/submitLock.js';
+import { localISODate, excelSerialToISO } from './utils/dates.js';
 import { logChange } from './utils/auditLog.js';
 import {
     parseProformaPdf, findItemMismatches, formatMismatchList,
@@ -13,6 +15,7 @@ import {
 import { createPriceFlags, flagPayload, flagDefaults } from './utils/priceFlags.js';
 import { createInvoiceDeduction, fmtAmount } from './utils/invoiceDeduction.js';
 import { isOrderOverdue, isCancelled as isOrderCancelled, todayIso } from './utils/receivables.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 
 // ── DURUM ETİKETLERİ ────────────────────────────────────────────────────────
 const STATUS_TAGS_LIST = [
@@ -93,6 +96,37 @@ const deduction = createInvoiceDeduction({
     sqlHint: 'supabase/sql/017_add_invoice_deduction_to_orders.sql',
 });
 
+// "KDV Dahil (%20)" tiki — yalnızca Sipariş Türü = KDV iken görünür. Sipariş tutarı
+// KDV dahil, kalem fiyatları KDV hariç girildiğini kayda geçirir (orders.vat_included).
+// Kolon SQL 044 ile gelir; yoksa tik gizli kalır ve payload'a hiç girmez.
+const VAT_RATE = 0.20;
+let vatColumn = false;
+
+async function probeVatColumn() {
+    const { error } = await supabase.from('orders').select('vat_included').limit(1);
+    vatColumn = !error;
+    if (!vatColumn) console.info('orders.vat_included kolonu yok — supabase/sql/044_orders_vat_included.sql çalıştırılmamış. "KDV Dahil" tiki gizlendi.');
+}
+
+const isVatOrderType = () => document.getElementById('order_type').value === 'KDV';
+const vatCheckbox    = () => document.getElementById('vat_included');
+
+// Tür KDV değilse tik gizlenir ve kaldırılır — İhracat / İhraç Kayıt siparişlerinde KDV yok.
+function syncVatRow() {
+    const show = vatColumn && isVatOrderType();
+    document.getElementById('vat-row').style.display = show ? 'flex' : 'none';
+    if (!show) vatCheckbox().checked = false;
+}
+
+function currentVatRate() {
+    return vatColumn && isVatOrderType() && vatCheckbox().checked ? VAT_RATE : 0;
+}
+
+function vatPayload() {
+    if (!vatColumn) return {};
+    return { vat_included: isVatOrderType() && vatCheckbox().checked };
+}
+
 // ── INIT ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
     const session = await requireAuth();
@@ -101,7 +135,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!(await guardModuleAccess(ctx, 'orders'))) return;
     await renderNavbar('orders', ctx);
     renderStatusTagCheckboxes();
-    await Promise.all([fetchCustomersData(), fetchOrdersData(), fetchProductsData(), priceFlags.probe(), deduction.probe()]);
+    await Promise.all([fetchCustomersData(), fetchOrdersData(), fetchProductsData(), priceFlags.probe(), deduction.probe(), probeVatColumn()]);
     initEventListeners();
     applyEditLock(ctx, 'orders');
 });
@@ -124,10 +158,10 @@ async function fetchCustomersData() {
 
 async function fetchProductsData() {
     try {
-        const { data, error } = await supabase
+        const { data, error } = await fetchAllRows(() => supabase
             .from('urunler')
             .select('id, stok_kodu, stok_adi_1, stok_adi_2, seri_adi, renk, fonksiyon_1, fonksiyon_2, fonksiyon_3')
-            .order('stok_adi_1', { ascending: true });
+            .order('stok_adi_1', { ascending: true }));
         if (error) throw error;
         globalProducts = data || [];
     } catch (err) {
@@ -495,7 +529,7 @@ function openModalForCreate() {
     document.getElementById('order-id').value = '';
     document.getElementById('customer-search-input').value = '';
     document.getElementById('order-customer-select').value = '';
-    document.getElementById('order_date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('order_date').value = localISODate();
     document.getElementById('live-remaining-balance').textContent = '0,00';
     document.getElementById('order-modal-title').textContent = 'Yeni Sipariş Girişi';
     document.querySelector('#order-modal .modal-title i').className = 'fa-solid fa-cart-plus';
@@ -504,6 +538,8 @@ function openModalForCreate() {
     delBtn.classList.add('hidden'); delBtn.style.display = 'none';
     setSelectedTags(['Devam Ediyor']);
     deduction.reset();
+    vatCheckbox().checked = false;
+    syncVatRow();
     currentOrderId  = null;
     orderItemsBuffer = [];
     switchTab('general');
@@ -540,6 +576,8 @@ async function openModalForEdit(id) {
     document.getElementById('payment_method').value   = order.payment_method || '';
     document.getElementById('order_notes').value       = order.order_notes || '';
     deduction.fill(order);
+    vatCheckbox().checked = !!order.vat_included;
+    syncVatRow();
 
     // Status tags
     const tags = (order.status_tags && order.status_tags.length > 0)
@@ -649,6 +687,8 @@ async function handleOrderSubmit(e) {
         order_notes:     document.getElementById('order_notes').value || null,
         // Kolonlar SQL 017 ile geliyor; yoksa payload'a hiç girmez.
         ...deduction.payload(),
+        // Kolon SQL 044 ile geliyor; yoksa payload'a hiç girmez.
+        ...vatPayload(),
     };
 
     try {
@@ -715,10 +755,19 @@ async function handleOrderSubmit(e) {
             const { data, error } = await supabase.from('orders').insert([payload]).select().single();
             if (error) throw error;
             orderId = data.id;
+            try {
+                await saveOrderItems(orderId, userId);
+            } catch (itemErr) {
+                // Yeni siparişte kalemler yazılamadıysa kalemsiz sipariş bırakma.
+                const { error: rbErr } = await supabase.from('orders').delete().eq('id', orderId);
+                throw new Error(rbErr
+                    ? `Kalemler yazılamadı (${itemErr.message}) ve sipariş geri alınamadı (${rbErr.message}). Listeyi kontrol edip kalemsiz siparişi silin.`
+                    : `Kalemler yazılamadı, sipariş kaydedilmedi. Ayrıntı: ${itemErr.message}`);
+            }
             logChange({ ctx, moduleId: 'orders', action: 'create', summary: `Sipariş oluşturuldu: ${payload.order_number || orderId}` });
         }
 
-        await saveOrderItems(orderId, userId);
+        if (currentOrderId) await saveOrderItems(orderId, userId);
         closeOrderModal();
         await fetchOrdersData();
     } catch (err) {
@@ -745,6 +794,7 @@ async function saveOrderItems(orderId, userId) {
         if (error) throw error;
     }
 
+    const newPayloads = [];
     for (const item of orderItemsBuffer) {
         if (!item.product_name) continue;
         const itemPayload = {
@@ -763,9 +813,13 @@ async function saveOrderItems(orderId, userId) {
             const { error } = await supabase.from('order_items').update(itemPayload).eq('id', item.id);
             if (error) throw error;
         } else {
-            const { error } = await supabase.from('order_items').insert([itemPayload]);
-            if (error) throw error;
+            newPayloads.push(itemPayload);
         }
+    }
+    // Yeni kalemler tek insert'te: ya hepsi yazılır ya hiçbiri (yarım liste kalmaz).
+    if (newPayloads.length > 0) {
+        const { error } = await supabase.from('order_items').insert(newPayloads);
+        if (error) throw error;
     }
 }
 
@@ -1039,7 +1093,10 @@ function vatMismatchHint(itemsTotal, targetTotal) {
     const vatRates = [0.20, 0.18, 0.10, 0.08, 0.01];
     for (const rate of vatRates) {
         if (Math.abs(ratio - (1 + rate)) < 0.005) {
-            return ` Muhtemel sebep: PDF'deki kalem fiyatları KDV hariç, genel toplam ise %${Math.round(rate * 100)} KDV dahil görünüyor — kayıt hatası olmayabilir.`;
+            const tick = (vatColumn && isVatOrderType() && rate === VAT_RATE)
+                ? ' Öyleyse aşağıdaki "KDV Dahil (%20)" tikini işaretleyin.'
+                : '';
+            return ` Muhtemel sebep: PDF'deki kalem fiyatları KDV hariç, genel toplam ise %${Math.round(rate * 100)} KDV dahil görünüyor — kayıt hatası olmayabilir.${tick}`;
         }
     }
     return '';
@@ -1054,10 +1111,12 @@ function updateItemsTotal() {
     document.getElementById('items-qty-total').textContent = qtyTotal.toLocaleString('tr-TR');
 
     const orderTotal = parseTurkishFloat(document.getElementById('total_amount').value);
+    const vatRate = currentVatRate();
     const { ok, warning, deduction: ded } = deduction.render({
         itemsTotal: total,
         docTotal: orderTotal,
         currency: document.getElementById('currency').value,
+        vatRate,
     });
 
     const warn = document.getElementById('items-total-warning');
@@ -1066,7 +1125,7 @@ function updateItemsTotal() {
         // İndirim girilmişse fark zaten açıklanmıştır; KDV/CN ipuçlarını
         // tekrarlamanın anlamı yok.
         warn.textContent = warning
-            + (ded > 0 ? '' : vatMismatchHint(total, orderTotal) + deductionHint(total, orderTotal));
+            + (ded > 0 || vatRate > 0 ? '' : vatMismatchHint(total, orderTotal) + deductionHint(total, orderTotal));
     } else {
         warn.classList.add('hidden');
     }
@@ -1373,12 +1432,8 @@ async function handleImportRun() {
                 // Excel serial number (sayısal): XLSX.js bazen DD.MM.YYYY yerine bunu verir
                 const num = parseFloat(s);
                 if (!isNaN(num) && num > 1000 && num < 100000) {
-                    // Excel epoch: 1900-01-01 = 1, ancak Excel'in hatalı artık yıl düzeltmesi için -1
-                    const excelEpoch = new Date(1899, 11, 30);
-                    const date = new Date(excelEpoch.getTime() + num * 86400000);
-                    if (!isNaN(date.getTime())) {
-                        return date.toISOString().slice(0, 10);
-                    }
+                    // UTC ile hesaplanır — yerel saatle (İstanbul) tarih bir gün geri kayıyordu.
+                    return excelSerialToISO(num);
                 }
                 return null;
             };
@@ -1395,7 +1450,7 @@ async function handleImportRun() {
                 user_id:         userId,
                 customer_id:     cust.id,
                 order_number:    siparisNo,
-                order_date:      parseDateTR(row['siparis_tarihi']) || new Date().toISOString().slice(0, 10),
+                order_date:      parseDateTR(row['siparis_tarihi']) || localISODate(),
                 currency:        String(row['para_birimi'] || 'EUR').trim(),
                 total_amount:    totalAmount,
                 idevit_order_no: String(row['idevit_sip_no'] || '').trim() || null,
@@ -1645,7 +1700,7 @@ async function exportOrdersToExcel() {
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Sipari\u015Fler');
-    XLSX.writeFile(wb, `Export_Siparisler_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `Export_Siparisler_${localISODate()}.xlsx`);
 }
 
 // ── EVENT LISTENERS ───────────────────────────────────────────────────────────
@@ -1653,7 +1708,8 @@ function initEventListeners() {
     document.getElementById('btn-open-order-modal').addEventListener('click', openModalForCreate);
     document.getElementById('btn-close-order-modal').addEventListener('click', closeOrderModal);
     document.getElementById('btn-order-cancel').addEventListener('click', closeOrderModal);
-    document.getElementById('order-form').addEventListener('submit', handleOrderSubmit);
+    const orderForm = document.getElementById('order-form');
+    orderForm.addEventListener('submit', lockedSubmit('order-save', orderForm, handleOrderSubmit));
     document.getElementById('btn-delete-order').addEventListener('click', handleDeleteOrder);
     document.getElementById('order-search-input').addEventListener('input', applyFilters);
     document.getElementById('filter-order-currency').addEventListener('change', applyFilters);
@@ -1670,6 +1726,8 @@ function initEventListeners() {
     // Fatura altı indirim — kalem toplamı ile sipariş tutarı arasındaki kasıtlı
     // farkı açıklar; girildikçe denklem ve uyarı yeniden hesaplanır.
     document.getElementById('invoice_deduction').addEventListener('input', updateItemsTotal);
+    document.getElementById('order_type').addEventListener('change', () => { syncVatRow(); updateItemsTotal(); });
+    vatCheckbox().addEventListener('change', updateItemsTotal);
     document.getElementById('btn-apply-cn-deduction').addEventListener('click', () => {
         const cnMoney = cnMoneyForCurrentOrder();
         if (cnMoney <= 0) return;

@@ -3,6 +3,7 @@ import { renderNavbar } from './components/navbar.js';
 import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
+import { escapeHtml } from './utils/html.js';
 import { logChange } from './utils/auditLog.js';
 
 // ── Global veri depoları ──────────────────────────────────────────────────────
@@ -270,13 +271,13 @@ function renderTable(list) {
         return `<tr>
             <td>${statusBadge}</td>
             <td>
-                <div style="font-weight:600;color:#1C1A17;font-size:13px;">${s._order.company_name}</div>
-                <div style="font-size:11px;color:#968B7A;">${s._order.country}</div>
+                <div style="font-weight:600;color:#1C1A17;font-size:13px;">${escapeHtml(s._order.company_name)}</div>
+                <div style="font-size:11px;color:#968B7A;">${escapeHtml(s._order.country)}</div>
             </td>
-            <td style="font-weight:600;color:#2D4A3E;">${s._order.order_number || '—'}</td>
-            <td style="font-size:12px;color:#3A3530;">${s.bl_number || '—'}</td>
-            <td style="font-size:12px;color:#3A3530;">${s.carrier || '—'}</td>
-            <td style="font-size:12px;color:#3A3530;">${s.container_number || '—'}</td>
+            <td style="font-weight:600;color:#2D4A3E;">${escapeHtml(s._order.order_number || '—')}</td>
+            <td style="font-size:12px;color:#3A3530;">${escapeHtml(s.bl_number || '—')}</td>
+            <td style="font-size:12px;color:#3A3530;">${escapeHtml(s.carrier || '—')}</td>
+            <td style="font-size:12px;color:#3A3530;">${escapeHtml(s.container_number || '—')}</td>
             <td style="font-size:12px;">
                 <div style="color:#3A3530;">${fmtDate(s.etd)}</div>
                 <div style="font-size:11px;color:#968B7A;">ETD</div>
@@ -285,7 +286,7 @@ function renderTable(list) {
                 <div style="color:#3A3530;">${fmtDate(s.eta)}</div>
                 <div style="font-size:11px;color:#968B7A;">ETA — ${transitDays !== '—' ? transitDays + 'g' : '—'}</div>
             </td>
-            <td style="font-size:12px;color:#3A3530;">${freightStr}</td>
+            <td style="font-size:12px;color:#3A3530;">${escapeHtml(freightStr)}</td>
             <td>
                 <div style="display:flex;gap:6px;justify-content:center;">
                     <button onclick="openModal('${s.id}')"
@@ -429,5 +430,5 @@ function fmtDate(dateStr) {
 
 function showError(msg) {
     const tbody = document.getElementById('shipments-tbody');
-    if (tbody) tbody.innerHTML = `<tr><td colspan="10" class="text-center py-6" style="color:#9F3D3D;">${msg}</td></tr>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="10" class="text-center py-6" style="color:#9F3D3D;">${escapeHtml(msg)}</td></tr>`;
 }

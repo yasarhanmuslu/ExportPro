@@ -10,6 +10,7 @@ import { requireAuth } from './auth/auth.js';
 import { showAlertDialog, showConfirmDialog } from './utils/dialogs.js';
 import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './utils/permissions.js';
 import { logChange } from './utils/auditLog.js';
+import { fetchAllRows } from './utils/fetchAll.js';
 
 // ─────────────────────────────────────────────
 // SABİTLER
@@ -49,11 +50,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 async function fetchProducts(session) {
     // FIX: stok_adi_2 + agirlik_net (bilingual arama + net fallback)
     // FIX: DB kolon adları en_cm/boy_cm/yukseklik_cm (information_schema ile doğrulandı)
-    const { data, error } = await supabase
+    const { data, error } = await fetchAllRows(() => supabase
         .from('urunler')
         .select('id, stok_kodu, stok_adi_1, stok_adi_2, agirlik_net, agirlik_brut, en_cm, boy_cm, yukseklik_cm, palet_cinsi, palet_adedi')
         .eq('user_id', ctx.ownerId)
-        .order('stok_adi_1', { ascending: true });
+        .order('stok_adi_1', { ascending: true }));
     if (error) { console.error('Ürünler yüklenemedi:', error.message); return; }
     globalProducts = data || [];
 }

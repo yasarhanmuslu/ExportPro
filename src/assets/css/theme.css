@@ -468,8 +468,8 @@ button.bg-\[\#E45A80\] {
 
 /* Yeşil/turuncu aksiyon butonları → accent */
 .bg-\[\#E45A80\],
-.bg-\[#E45A80\] { background-color: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
-.hover\:bg-\[#d44e72\]:hover { background-color: var(--accent) !important; }
+.bg-\[\#E45A80\] { background-color: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
+.hover\:bg-\[\#d44e72\]:hover { background-color: var(--accent) !important; }
 
 .bg-emerald-600, .bg-emerald-700 { background-color: var(--ok) !important; border-color: var(--ok) !important; }
 .bg-amber-600   { background-color: var(--warn) !important; border-color: var(--warn) !important; }
@@ -822,18 +822,18 @@ html.dark #main-sidebar a.nav-active { background-color: var(--accent-soft) !imp
 html.dark main { background-color: var(--bg) !important; }
 
 /* Dark'ta Tailwind card/bg sınıfları */
-html.dark .bg-\[#FBF8F1\] { background-color: var(--surface-2) !important; }
-html.dark .bg-\[#F6F3EC\] { background-color: var(--bg) !important; }
-html.dark .border-\[#EFEAE0\] { border-color: var(--border-soft) !important; }
-html.dark .border-\[#E4DDCE\] { border-color: var(--border) !important; }
-html.dark .text-\[#1C1A17\] { color: var(--ink-1) !important; }
-html.dark .text-\[#6B655B\] { color: var(--ink-2) !important; }
-html.dark .text-\[#968B7A\] { color: var(--ink-3) !important; }
-html.dark .text-\[#2D4A3E\] { color: var(--accent) !important; }
-html.dark .text-\[#B58858\] { color: var(--bronze) !important; }
-html.dark .text-\[#3D6E50\] { color: var(--ok) !important; }
-html.dark .text-\[#B26B33\] { color: var(--warn) !important; }
-html.dark .text-\[#9F3D3D\] { color: var(--danger) !important; }
+html.dark .bg-\[\#FBF8F1\] { background-color: var(--surface-2) !important; }
+html.dark .bg-\[\#F6F3EC\] { background-color: var(--bg) !important; }
+html.dark .border-\[\#EFEAE0\] { border-color: var(--border-soft) !important; }
+html.dark .border-\[\#E4DDCE\] { border-color: var(--border) !important; }
+html.dark .text-\[\#1C1A17\] { color: var(--ink-1) !important; }
+html.dark .text-\[\#6B655B\] { color: var(--ink-2) !important; }
+html.dark .text-\[\#968B7A\] { color: var(--ink-3) !important; }
+html.dark .text-\[\#2D4A3E\] { color: var(--accent) !important; }
+html.dark .text-\[\#B58858\] { color: var(--bronze) !important; }
+html.dark .text-\[\#3D6E50\] { color: var(--ok) !important; }
+html.dark .text-\[\#B26B33\] { color: var(--warn) !important; }
+html.dark .text-\[\#9F3D3D\] { color: var(--danger) !important; }
 
 /* Dark'ta section/chart alanları */
 html.dark [style*="background:#fff"],
