@@ -59,6 +59,41 @@ const deduction = createInvoiceDeduction({
     sqlHint: 'supabase/sql/021_add_invoice_deduction_to_quotations.sql',
 });
 
+// "KDV Dahil (%20)" tiki — Siparişler'deki ile aynı (SQL 044 / 045). Yalnızca
+// Sipariş Türü = KDV iken görünür; teklif tutarı KDV dahil, kalem fiyatları KDV
+// hariç girildiğini kayda geçirir. Siparişe dönüştürmede siparişe taşınır.
+const VAT_RATE = 0.20;
+let vatColumn = false;        // quotations.vat_included (SQL 045)
+let orderVatColumn = false;   // orders.vat_included (SQL 044)
+
+async function probeVatColumns() {
+    const [q, o] = await Promise.all([
+        supabase.from('quotations').select('vat_included').limit(1),
+        supabase.from('orders').select('vat_included').limit(1),
+    ]);
+    vatColumn = !q.error;
+    orderVatColumn = !o.error;
+    if (!vatColumn) console.info('quotations.vat_included kolonu yok — supabase/sql/045 çalıştırılmamış. "KDV Dahil" tiki gizlendi.');
+}
+
+const isVatOrderType = () => document.getElementById('order_type').value === 'KDV';
+const vatCheckbox    = () => document.getElementById('vat_included');
+
+function syncVatRow() {
+    const show = vatColumn && isVatOrderType();
+    document.getElementById('vat-row').style.display = show ? 'flex' : 'none';
+    if (!show) vatCheckbox().checked = false;
+}
+
+function currentVatRate() {
+    return vatColumn && isVatOrderType() && vatCheckbox().checked ? VAT_RATE : 0;
+}
+
+function vatPayload() {
+    if (!vatColumn) return {};
+    return { vat_included: isVatOrderType() && vatCheckbox().checked };
+}
+
 // ── INIT ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
     const session = await requireAuth();
@@ -66,7 +101,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     ctx = await getAccessContext();
     if (!(await guardModuleAccess(ctx, 'quotations'))) return;
     await renderNavbar('quotations', ctx);
-    await Promise.all([fetchCustomersData(), fetchQuotationsData(), fetchProductsData(), priceFlags.probe(), deduction.probe()]);
+    await Promise.all([fetchCustomersData(), fetchQuotationsData(), fetchProductsData(), priceFlags.probe(), deduction.probe(), probeVatColumns()]);
     initEventListeners();
     applyEditLock(ctx, 'quotations');
 });
@@ -177,7 +212,7 @@ function renderQuotationsList(list) {
         const noteRaw  = q.notes || '';
         const noteTxt  = noteRaw.length > 60 ? noteRaw.slice(0, 60) + '\u2026' : noteRaw;
         const noteHtml = noteRaw
-            ? `<div class="row-note"><i class="fa-solid fa-note-sticky" style="font-size:10px;margin-right:4px;opacity:0.6;"></i>${escapeHtml(noteTxt)}</div>`
+            ? `<div class="row-note" data-note="${escapeHtml(noteRaw)}" data-status="${escapeHtml(status)}" title="${escapeHtml(noteRaw)}" style="cursor:pointer;"><i class="fa-solid fa-note-sticky" style="font-size:10px;margin-right:4px;opacity:0.6;"></i>${escapeHtml(noteTxt)}</div>`
             : '';
 
         const row = document.createElement('div');
@@ -217,6 +252,16 @@ function renderQuotationsList(list) {
 
     container.querySelectorAll('.btn-edit-quotation-trigger').forEach(btn => {
         btn.addEventListener('click', e => openModalForEdit(e.currentTarget.dataset.id));
+    });
+
+    // Not satırı 60 karakterde kesiliyor — tıklayınca tamamı açılır (Siparişler ile aynı).
+    // Red durumundaki teklifte not, red gerekçesidir.
+    container.querySelectorAll('.row-note').forEach(el => {
+        el.addEventListener('click', e => {
+            e.stopPropagation();
+            const isRed = el.getAttribute('data-status') === 'Red';
+            showAlertDialog(el.getAttribute('data-note'), { title: isRed ? 'Red Açıklaması' : 'Teklif Notu', variant: 'info' });
+        });
     });
 }
 
@@ -341,6 +386,8 @@ function openModalForCreate() {
     convBtn.classList.add('hidden'); convBtn.style.display = 'none';
 
     deduction.reset();
+    vatCheckbox().checked = false;
+    syncVatRow();
     currentQuotationId = null;
     quotationItemsBuffer = [];
     switchTab('general');
@@ -385,6 +432,8 @@ async function openModalForEdit(id) {
     }
 
     deduction.fill(q);
+    vatCheckbox().checked = !!q.vat_included;
+    syncVatRow();
 
     const existingItems = await fetchQuotationItems(id);
     quotationItemsBuffer = existingItems.map(item => ({
@@ -447,6 +496,7 @@ async function handleQuotationSubmit(e) {
         total_amount,
         // Kolonlar SQL 021 ile geliyor; yoksa payload'a hiç girmez.
         ...deduction.payload(),
+        ...vatPayload(),
         order_quantity:   document.getElementById('order_quantity').value || null,
         payment_method:   document.getElementById('payment_method').value || null,
         status:           document.getElementById('q_status').value || 'Bekliyor',
@@ -650,6 +700,8 @@ async function handleSendToOrder() {
             // Fatura altı indirim siparişe taşınır — total_amount zaten indirim
             // sonrası; alan olmadan sipariş ekranı aynı uyarıyı baştan verirdi.
             ...deduction.payload(),
+            // KDV dahil tiki siparişe taşınır (orders.vat_included, SQL 044).
+            ...(orderVatColumn ? { vat_included: orderType === 'KDV' && currentVatRate() > 0 } : {}),
             order_notes:        `Teklif ${quotationNumber || q.id} üzerinden oluşturuldu.${notes ? ' ' + notes : ''}`.trim(),
         };
 
@@ -937,7 +989,10 @@ function vatMismatchHint(itemsTotal, targetTotal) {
     const vatRates = [0.20, 0.18, 0.10, 0.08, 0.01];
     for (const rate of vatRates) {
         if (Math.abs(ratio - (1 + rate)) < 0.005) {
-            return ` Muhtemel sebep: PDF'deki kalem fiyatları KDV hariç, genel toplam ise %${Math.round(rate * 100)} KDV dahil görünüyor — kayıt hatası olmayabilir.`;
+            const tick = (vatColumn && isVatOrderType() && rate === VAT_RATE)
+                ? ' Öyleyse aşağıdaki "KDV Dahil (%20)" tikini işaretleyin.'
+                : '';
+            return ` Muhtemel sebep: PDF'deki kalem fiyatları KDV hariç, genel toplam ise %${Math.round(rate * 100)} KDV dahil görünüyor — kayıt hatası olmayabilir.${tick}`;
         }
     }
     return '';
@@ -952,17 +1007,19 @@ function updateItemsTotal() {
     document.getElementById('items-qty-total').textContent = qtyTotal.toLocaleString('tr-TR');
 
     const qTotal = parseTurkishFloat(document.getElementById('total_amount').value);
+    const vatRate = currentVatRate();
     const { warning, deduction: ded } = deduction.render({
         itemsTotal: total,
         docTotal: qTotal,
         currency: document.getElementById('currency').value,
+        vatRate,
     });
 
     const warn = document.getElementById('items-total-warning');
     if (warning) {
         warn.classList.remove('hidden');
         // İndirim girilmişse fark zaten açıklanmıştır; KDV ipucunu tekrarlama.
-        warn.textContent = warning + (ded > 0 ? '' : vatMismatchHint(total, qTotal));
+        warn.textContent = warning + (ded > 0 || vatRate > 0 ? '' : vatMismatchHint(total, qTotal));
     } else {
         warn.classList.add('hidden');
     }
@@ -1176,6 +1233,8 @@ function initEventListeners() {
     document.getElementById('tab-items').addEventListener('click', () => switchTab('items'));
 
     document.getElementById('total_amount').addEventListener('input', updateItemsTotal);
+    document.getElementById('order_type').addEventListener('change', () => { syncVatRow(); updateItemsTotal(); });
+    vatCheckbox().addEventListener('change', updateItemsTotal);
     // Fatura altı indirim — girildikçe denklem ve uyarı yeniden hesaplanır.
     document.getElementById('invoice_deduction').addEventListener('input', updateItemsTotal);
 

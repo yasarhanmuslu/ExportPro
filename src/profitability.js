@@ -21,6 +21,7 @@ import { requireAuth } from './auth/auth.js';
 import { getAccessContext, guardModuleAccess } from './utils/permissions.js';
 import { buildProductIndex, productKey, productLabel, identityKeys } from './utils/productIdentity.js';
 import { buildOrderReconciliation, renderOrderReconciliation } from './utils/orderReconciliation.js';
+import { isCancelled, isFreeShipment } from './utils/receivables.js';
 
 // ── Sabitler ─────────────────────────────────────────────────────────────────
 
@@ -29,8 +30,8 @@ const CURRENCY_ORDER   = ['EUR', 'USD', 'TRY', 'GBP'];
 
 // client-prices.js'teki "Siparişlerden Getir" ile aynı hariç tutma kuralları:
 // bedelsiz gönderimlerde fiyat temsili değildir, iptal siparişler hiç olmamıştır.
-const EXCLUDED_PAYMENT = 'Bedelsiz';
-const EXCLUDED_STATUS  = 'İptal';
+// Bedelsiz (ödeme şekli ya da "Bedelsiz" etiketi) ve İptal siparişler hariç —
+// kural utils/receivables.js'te, Ödeme Takibi / Dashboard ile ortak.
 
 // Sapma raporunda gürültü eşiği — yuvarlama farklarını listelemenin anlamı yok.
 const DEVIATION_MIN_PCT = 1;
@@ -234,8 +235,7 @@ function currencyAllowed(cur) {
 // ile birebir aynı; yıl filtresi de burada uygulanır.
 function orderEligible(o) {
     if (!o) return false;
-    if ((o.payment_method || '') === EXCLUDED_PAYMENT) return false;
-    if (Array.isArray(o.status_tags) && o.status_tags.includes(EXCLUDED_STATUS)) return false;
+    if (isFreeShipment(o) || isCancelled(o)) return false;
     if (filters.year !== 'ALL' && orderYear(o) !== filters.year) return false;
     return true;
 }

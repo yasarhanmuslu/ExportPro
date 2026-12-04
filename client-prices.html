@@ -306,8 +306,9 @@
             </div>
 
             <div class="px-6 py-3 border-b border-slate-800 text-xs text-slate-400 space-y-1">
-                <p>Sipariş kalemlerinden müşteri + ürün + para birimi bazında net fiyatlar türetildi.
-                   <strong>Bedelsiz</strong> ödemeli ve <strong>İptal</strong> durumundaki siparişler ile birim fiyatı boş/sıfır olan kalemler hariç tutuldu.</p>
+                <p>Sipariş kalemlerinden müşteri + ürün + para birimi bazında net fiyatlar türetildi ve <strong>en son satış fiyatı</strong> kartla karşılaştırıldı.
+                   Varsayılan olarak yalnızca <strong>fiyatı değişen</strong> ürünler listelenir; kartla aynı olanlar ve kartta olmayanlar filtreden açılabilir.</p>
+                <p><strong>Bedelsiz</strong> ve <strong>İptal</strong> siparişler, Fiyat Notu'nda bedelsiz / CN fiyatı işaretli kalemler ile birim fiyatı boş/sıfır olan kalemler hariç tutuldu.</p>
                 <p>Bir üründe birden fazla farklı fiyat varsa (Credit Note, tek seferlik iskonto vb.) satır
                    <span class="text-[#B5651D] font-semibold">sarı</span> işaretlenir ve açılır listeden doğru fiyatı seçebilirsiniz.</p>
             </div>
@@ -319,10 +320,11 @@
                            placeholder="Müşteri, stok kodu veya ürün ara...">
                 </div>
                 <select id="cp-import-filter" style="width:auto;min-width:200px;">
-                    <option value="all">Tümü</option>
-                    <option value="new">Yalnızca yeni satırlar</option>
-                    <option value="conflict">Yalnızca farklı fiyatlılar</option>
-                    <option value="variance">Yalnızca çoklu fiyatlılar</option>
+                    <option value="conflict" selected>Fiyatı değişenler (son satış ≠ kart)</option>
+                    <option value="new">Kartta olmayan ürünler</option>
+                    <option value="actionable">Değişenler + kartta olmayanlar</option>
+                    <option value="variance">Çoklu fiyatlılar</option>
+                    <option value="all">Tümü (kartla aynı olanlar dahil)</option>
                 </select>
                 <button type="button" id="btn-import-select-all" class="px-3 py-2 bg-[#FBF8F1] border border-slate-700 rounded-lg text-xs font-semibold text-slate-300 cursor-pointer">
                     Görünenleri Seç / Bırak

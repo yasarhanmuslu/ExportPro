@@ -4,7 +4,7 @@ import { requireAuth } from './auth/auth.js';
 import { getAccessContext, guardModuleAccess, canEdit } from './utils/permissions.js';
 import { showAlertDialog } from './utils/dialogs.js';
 import {
-    DECISIONS, getDecision, isCredited, lineAmount, formatMoney,
+    DECISIONS, getDecision, isCredited, lineAmount, formatMoney, isClosedCreditNote,
 } from './utils/creditNoteRules.js';
 import { DEFECTS, getDefect, defectLabel, DEFECT_IMAGE_BUCKET, defectImagePrefix } from './utils/defectCatalog.js';
 
@@ -186,9 +186,7 @@ function applyFiltersAndRender() {
 
     // Bekleyen CN sayısı: kararı verilmiş olsun olmasın, henüz bir siparişte
     // uygulanmamış (ya da iptal edilmemiş) Credit Note'lar.
-    const pendingCNCount = filteredNotes.filter(
-        cn => cn.process_status !== 'Siparişe İşlendi' && cn.process_status !== 'İptal'
-    ).length;
+    const pendingCNCount = filteredNotes.filter(cn => !isClosedCreditNote(cn)).length;
 
     // Sayı göster
     document.getElementById('filter-result-count').textContent = filteredItems.length.toLocaleString('tr-TR');

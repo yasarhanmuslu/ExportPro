@@ -189,7 +189,7 @@ function renderCalendar() {
 
             // Öncelik sırası: en kritik / en ileri aşama kazanır
             const TAG_PRIORITY = [
-                'İptal', 'Gecikme',
+                'İptal', 'Gecikme', 'Bedelsiz',
                 'Teslim Edildi', 'Ödeme Tamamlandı',
                 'Bakiye Bekliyor',
                 'Sevk Edildi', 'Sevke Hazır',
@@ -208,6 +208,7 @@ function renderCalendar() {
                 'İptal':           'badge-tag-iptal',
                 'Gecikme':         'badge-tag-gecikme',
                 'Yeni Müşteri':    'badge-tag-yenimusteri',
+                'Bedelsiz':        'badge-tag-bedelsiz',
             };
             const TAG_ICON = {
                 'Devam Ediyor':    'fa-rotate',
@@ -221,6 +222,7 @@ function renderCalendar() {
                 'İptal':           'fa-ban',
                 'Gecikme':         'fa-triangle-exclamation',
                 'Yeni Müşteri':    'fa-user-plus',
+                'Bedelsiz':        'fa-gift',
             };
 
             // Birden fazla etiket varsa en öncelikli olanı seç
@@ -543,7 +545,7 @@ function renderList() {
     };
 
     const TAG_PRIORITY_LIST = [
-        'İptal', 'Gecikme',
+        'İptal', 'Gecikme', 'Bedelsiz',
         'Teslim Edildi', 'Ödeme Tamamlandı',
         'Bakiye Bekliyor',
         'Sevk Edildi', 'Sevke Hazır',
@@ -563,6 +565,7 @@ function renderList() {
             'İptal':           'status-danger',
             'Gecikme':         'status-danger',
             'Yeni Müşteri':    'status-info',
+            'Bedelsiz':        'status-info',
         };
         return map[tag] || 'status-info';
     };

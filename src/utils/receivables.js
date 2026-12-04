@@ -69,8 +69,10 @@ export function isCancelled(order) {
 }
 
 // Bedelsiz gönderim: faturasal zorunluluk nedeniyle temsili tutarlıdır, tahsil edilmez.
+// Ödeme şekli "Bedelsiz" olan ya da "Bedelsiz" durum etiketi taşıyan sipariş
+// (yalnızca bedelsiz ürünlerden oluşan siparişler için, 04.12.2026).
 export function isFreeShipment(order) {
-    return /bedelsiz/i.test(order.payment_method || '');
+    return /bedelsiz/i.test(order.payment_method || '') || orderTags(order).includes('Bedelsiz');
 }
 
 // Siparişin vade takibinde GECİKMİŞ sayılıp sayılmadığı. Siparişler ("Gecikme" etiketi),

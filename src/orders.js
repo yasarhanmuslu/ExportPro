@@ -30,11 +30,14 @@ const STATUS_TAGS_LIST = [
     { value: 'İptal',           cls: 'stag-iptal'      },
     { value: 'Gecikme',         cls: 'stag-gecikme'    },
     { value: 'Yeni Müşteri',    cls: 'stag-yenimusteri'},
+    // Yalnızca bedelsiz ürünlerden oluşan sipariş. Ödeme şekli "Bedelsiz" gibi
+    // tahsilat/ciro dışı sayılır (utils/receivables.js isFreeShipment).
+    { value: 'Bedelsiz',        cls: 'stag-bedelsiz'   },
 ];
 
 // Sol bar rengi — ilk etikete göre
 const TAG_PRIORITY = [
-    'İptal', 'Gecikme',
+    'İptal', 'Gecikme', 'Bedelsiz',
     'Teslim Edildi', 'Ödeme Tamamlandı',
     'Bakiye Bekliyor',
     'Sevk Edildi', 'Sevke Hazır',
@@ -54,6 +57,7 @@ const TAG_BAR_COLOR = {
     'İptal':           '#ef4444',
     'Gecikme':         '#ef4444',
     'Yeni Müşteri':    '#0ea5e9',
+    'Bedelsiz':        '#14b8a6',
 };
 
 const TAG_CLS = {
@@ -68,6 +72,7 @@ const TAG_CLS = {
     'İptal':           'stag-iptal',
     'Gecikme':         'stag-gecikme',
     'Yeni Müşteri':    'stag-yenimusteri',
+    'Bedelsiz':        'stag-bedelsiz',
 };
 
 let globalOrders   = [];
@@ -199,7 +204,7 @@ async function fetchCreditNotesForOrders() {
             }
             const e = creditNoteByOrder.get(orderId);
             e.count++;
-            if (cn.process_status !== 'Siparişe İşlendi') e.open++;
+            if (cn.process_status !== 'Siparişe İşlendi' && cn.process_status !== 'Kargo ile Gönderildi') e.open++;
 
             const amount = effectiveCnTotal(cn);
             if (amount > 0.005) {

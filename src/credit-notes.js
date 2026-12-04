@@ -20,7 +20,7 @@ import {
     groupExcelRows,
 } from './utils/creditNoteImport.js';
 import {
-    DECISIONS, PROCESS_STATUSES, COMPENSATION_TYPES, CURRENCIES,
+    DECISIONS, PROCESS_STATUSES, COMPENSATION_TYPES, CURRENCIES, CARGO_STATUS,
     getDecision, decisionLabel, normalizeDecision, isCredited, isHalfPriceDecision,
     lineAmount, calcTotal, calcFreeGoodsQty, effectiveTotal,
     parseProductIdCell, serialKey, customerRefKey,
@@ -376,7 +376,21 @@ function orderLabel(n) {
         const o = globalOrders.find(x => x.id === n.target_order_id);
         if (o) return o.order_number || '(no yok)';
     }
-    return (n.target_order_text || '').trim();
+    const text = (n.target_order_text || '').trim();
+    if (!text && n.process_status === CARGO_STATUS) return 'Kargo (siparişsiz)';
+    return text;
+}
+
+// "Kargo ile Gönderildi": bedelsiz ürün siparişe eklenmeden gönderildi — sipariş
+// alanları anlamsızdır, kilitlenir ve boşaltılır (yanlış siparişe bağlanmasın).
+function syncCargoFields() {
+    const cargo = document.getElementById('cn_process_status').value === CARGO_STATUS;
+    const sel  = document.getElementById('cn_target_order');
+    const text = document.getElementById('cn_target_order_text');
+    if (cargo) { sel.value = ''; text.value = ''; }
+    sel.disabled = cargo;
+    text.disabled = cargo;
+    text.placeholder = cargo ? 'Kargoyla gönderildi — siparişe bağlı değil' : 'Sipariş henüz sistemde yoksa: 2026-03';
 }
 
 function renderTable(notes) {
@@ -882,6 +896,7 @@ function openModalForCreate() {
     document.getElementById('cn_target_order_text').value = '';
 
     refreshOrderOptions();
+    syncCargoFields();
     document.getElementById('cn-items-container').innerHTML = '';
     addItemRow();
     refreshTotals();
@@ -908,6 +923,7 @@ function openModalForEdit(id) {
 
     refreshOrderOptions();
     document.getElementById('cn_target_order').value = note.target_order_id || '';
+    syncCargoFields();
 
     const container = document.getElementById('cn-items-container');
     container.innerHTML = '';
@@ -962,6 +978,18 @@ async function handleSubmit(e) {
     if (missingName) {
         await showAlertDialog('Her kalemde ürün adı zorunludur.', { variant: 'warn' });
         return;
+    }
+
+    // Kargoyla yalnızca MAL gönderilebilir; mahsup (para) kalemi kargoyla kapanmaz.
+    if (document.getElementById('cn_process_status').value === CARGO_STATUS) {
+        const moneyItems = items.filter(i => isCredited(i.decision) && i.compensation_type !== 'Bedelsiz').length;
+        if (moneyItems > 0) {
+            const ok = await showConfirmDialog(
+                `"${CARGO_STATUS}" yalnızca bedelsiz ürün gönderimi içindir, ama ${moneyItems} kalemin telafi tipi Mahsup (tutar düşülecek). `
+                + `Bu tutar hiçbir siparişten düşülmemiş olacak. Yine de kaydedilsin mi?`,
+                { title: 'Kargo ile Gönderildi', variant: 'warn', confirmText: 'Yine de Kaydet' });
+            if (!ok) return;
+        }
     }
 
     const dupRows = Array.from(document.querySelectorAll('.cn-item-row.is-dup')).length;
@@ -1604,6 +1632,7 @@ function initEventListeners() {
 
     initCustomerDropdown();
     document.getElementById('cn_currency').addEventListener('change', refreshTotals);
+    document.getElementById('cn_process_status').addEventListener('change', syncCargoFields);
 
     // CN detay penceresi
     ['btn-close-cn-detail', 'btn-cn-detail-close'].forEach(id =>

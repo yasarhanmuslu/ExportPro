@@ -123,8 +123,20 @@ export const PROCESS_STATUSES = [
     { value: 'İncelemede',       tone: 'info',   hint: 'Karar süreci devam ediyor / görsel bekleniyor.' },
     { value: 'Belge Gönderildi', tone: 'warn',   hint: 'Karar verildi, müşteriye bildirildi — HENÜZ siparişe işlenmedi.' },
     { value: 'Siparişe İşlendi', tone: 'ok',     hint: 'İlgili siparişte mahsup/bedelsiz olarak uygulandı.' },
+    // Bedelsiz ürün bir siparişe eklenmeden, ayrı olarak kargoyla gönderildi
+    // (ör. Tumpex CN 72, 12.2026). Kapanmış sayılır; sipariş bağlantısı yoktur.
+    { value: 'Kargo ile Gönderildi', tone: 'ok', hint: 'Bedelsiz ürün herhangi bir siparişe bağlanmadan kargoyla gönderildi.' },
     { value: 'İptal',            tone: 'muted',  hint: 'CN geçersiz kılındı.' },
 ];
+
+export const CARGO_STATUS = 'Kargo ile Gönderildi';
+
+// Kapanmış CN: telafi uygulandı (siparişte ya da kargoyla) veya iptal edildi.
+// Dashboard / Şikayet Panosu / Siparişler aynı tanımı kullanır.
+export const CLOSED_PROCESS_STATUSES = ['Siparişe İşlendi', CARGO_STATUS, 'İptal'];
+export function isClosedCreditNote(cn) {
+    return CLOSED_PROCESS_STATUSES.includes(cn?.process_status);
+}
 
 export const CURRENCIES = ['EUR', 'USD', 'TRY', 'GBP'];
 

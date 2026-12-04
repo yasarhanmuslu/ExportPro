@@ -9,13 +9,13 @@
 // Hesap ve görünüm tek yerde: iki modül aynı köprüyü göstermeli, kopyalar
 // zamanla birbirinden koparlar.
 
+import { isCancelled, isFreeShipment } from './receivables.js';
+
 export const VAT_RATE = 0.20;
 // Sipariş tutarı, kalem toplamının tam 1,20 katıysa fark KDV'dir, veri hatası
 // değil. Canlı veride TRY siparişlerinin tamamı böyle girilmiş.
 export const VAT_TOLERANCE = 0.005;   // oranda ±%0,5
 
-const EXCLUDED_PAYMENT = 'Bedelsiz';
-const EXCLUDED_STATUS  = 'İptal';
 const CURRENCY_SYMBOLS = { EUR: '€', USD: '$', TRY: '₺', GBP: '£' };
 const CURRENCY_ORDER   = ['EUR', 'USD', 'TRY', 'GBP'];
 
@@ -48,11 +48,11 @@ export function buildOrderReconciliation({ orders, items, year, currencyAllowed,
         let running = sumTot(base);
         const start = running;
 
-        const iptal = base.filter(o => Array.isArray(o.status_tags) && o.status_tags.includes(EXCLUDED_STATUS));
+        const iptal = base.filter(o => isCancelled(o));
         if (iptal.length) { running -= sumTot(iptal); steps.push({ t: `İptal edilen ${iptal.length} sipariş`, v: -sumTot(iptal), orders: iptal }); }
 
         const r1 = base.filter(o => !iptal.includes(o));
-        const bedelsiz = r1.filter(o => (o.payment_method || '') === EXCLUDED_PAYMENT);
+        const bedelsiz = r1.filter(o => isFreeShipment(o));
         if (bedelsiz.length) { running -= sumTot(bedelsiz); steps.push({ t: `Bedelsiz ${bedelsiz.length} sipariş`, v: -sumTot(bedelsiz), orders: bedelsiz }); }
 
         const r2 = r1.filter(o => !bedelsiz.includes(o));

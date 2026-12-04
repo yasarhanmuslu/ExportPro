@@ -6,6 +6,7 @@ import { getAccessContext, guardModuleAccess, applyEditLock, canEdit } from './u
 import { logChange } from './utils/auditLog.js';
 import { localISODate } from './utils/dates.js';
 import { fetchAllRows } from './utils/fetchAll.js';
+import { isCancelled, isFreeShipment } from './utils/receivables.js';
 import {
     styleHeaderRow, safeSheetName, downloadWorkbook, xlBorder, safeFileNamePart,
     XL_HEADER_BG, XL_ROW_BG, XL_TEXT, XL_ACCENT_FG,
@@ -510,8 +511,7 @@ async function computeMissingPriceCards() {
         items.forEach(it => {
             const o = orderMap.get(it.order_id);
             if (!o || !o.customer_id) return;
-            if ((o.payment_method || '') === EXCLUDED_PAYMENT) return;
-            if (Array.isArray(o.status_tags) && o.status_tags.includes(EXCLUDED_STATUS)) return;
+            if (isFreeShipment(o) || isCancelled(o)) return;
             const qty = parseFloat(it.quantity) || 0;
             const price = parseFloat(it.unit_price) || 0;
             if (qty <= 0 || price <= 0) return;
@@ -1467,8 +1467,8 @@ function toggleAllCards() {
 
 let importRows = [];
 
-const EXCLUDED_PAYMENT = 'Bedelsiz';
-const EXCLUDED_STATUS = 'İptal';
+// Bedelsiz (ödeme şekli ya da "Bedelsiz" etiketi) ve İptal siparişler hariç —
+// kural utils/receivables.js'te, Ödeme Takibi / Dashboard ile ortak.
 
 async function fetchOrdersAndItems() {
     const [ordersRes, itemsRes] = await Promise.all([
@@ -1507,8 +1507,7 @@ function deriveFromOrders(orders, items) {
     items.forEach(it => {
         const o = orderMap.get(it.order_id);
         if (!o) return;
-        if ((o.payment_method || '') === EXCLUDED_PAYMENT) return;
-        if (Array.isArray(o.status_tags) && o.status_tags.includes(EXCLUDED_STATUS)) return;
+        if (isFreeShipment(o) || isCancelled(o)) return;
         // Kalem bazında işaretlenmiş temsili fiyatlar: bedelsiz gönderim ya da
         // bedelsiz kalemin tutarının düşüldüğü satır. İkisi de pazarlık fiyatı değil.
         if (it.is_free === true || it.cn_adjusted === true) return;
@@ -1562,10 +1561,12 @@ function deriveFromOrders(orders, items) {
 
     const rows = [];
     groups.forEach(g => {
-        // Fiyat adayları: en sık kullanılan önce, eşitlikte en güncel
+        // Fiyat adayları: EN SON satışın fiyatı önce, eşitlikte en sık kullanılan.
+        // Karşılaştırma en son satış fiyatıyla yapılır — eski siparişlerdeki eski
+        // fiyatlar "karttan farklı" sayılmaz (kart zaten güncellenmiş olabilir).
         const prices = [...g.byPrice.entries()]
             .map(([price, s]) => ({ price, count: s.count, lastDate: s.lastDate }))
-            .sort((a, b) => (b.count - a.count) || String(b.lastDate || '').localeCompare(String(a.lastDate || '')));
+            .sort((a, b) => String(b.lastDate || '').localeCompare(String(a.lastDate || '')) || (b.count - a.count));
 
         const customer = globalCustomers.find(c => c.id === g.customerId);
         const card = globalClientPrices.find(c => c.customer_id === g.customerId);
@@ -1574,14 +1575,29 @@ function deriveFromOrders(orders, items) {
             return !g.productId && (p.product_name || '').trim().toLowerCase() === (g.productName || '').trim().toLowerCase();
         }) : null;
 
-        const suggested = prices[0].price;
+        // Son sipariş tarihinde birden çok fiyat varsa (aynı siparişte farklı
+        // satırlar) ve biri kartla aynıysa kart fiyatı korunur — aksi halde
+        // eşitlik bozucu, tek seferlik düşük bir satırı "yeni fiyat" sanabiliyordu.
+        const latestDay = prices[0].lastDate;
+        const sameDay = prices.filter(p => p.lastDate === latestDay);
+        const cardMatch = existingRow
+            ? sameDay.find(p => Math.abs(p.price - currentNet(existingRow)) < 0.005)
+            : null;
+        const suggested = (cardMatch || prices[0]).price;
         const expectedCur = cardCurrency.get(g.customerId);
         const currencyMismatch = g.currency !== expectedCur;
+
+        // Kartın güncel fiyatı, son satıştan SONRA girilmişse kart daha yenidir:
+        // siparişteki fiyat eskidir, "değişti" diye gösterilmez.
+        const lastSale = prices[0].lastDate || null;
+        const cardDate = existingRow ? (currentDate(existingRow) || null) : null;
+        const cardNewer = !!(cardDate && lastSale && String(lastSale).slice(0, 10) < String(cardDate).slice(0, 10));
 
         let status;
         if (currencyMismatch)      status = 'currency';
         else if (!existingRow)     status = 'new';
         else if (Math.abs(currentNet(existingRow) - suggested) < 0.005) status = 'same';
+        else if (cardNewer)        status = 'newer';
         else                       status = 'diff';
 
         rows.push({
@@ -1600,8 +1616,10 @@ function deriveFromOrders(orders, items) {
             existingNet: existingRow ? currentNet(existingRow) : null,
             hasVariance: prices.length > 1,
             status,
-            // Aynı fiyat zaten karttaysa veya para birimi uyuşmuyorsa varsayılan kapalı
-            selected: status === 'new' || status === 'diff',
+            // Yalnızca karttan farklı olanlar varsayılan seçili. Yeni ürünler
+            // varsayılan filtrede görünmediği için seçili de gelmez — görünmeyen
+            // satırın kullanıcı fark etmeden karta yazılmaması için.
+            selected: status === 'diff',
         });
     });
 
@@ -1617,6 +1635,8 @@ async function openImportModal() {
         return;
     }
     document.getElementById('cp-import-modal').classList.remove('hidden');
+    // Her açılışta varsayılan görünüm: yalnızca fiyatı değişenler.
+    document.getElementById('cp-import-filter').value = 'conflict';
     document.getElementById('cp-import-body').innerHTML =
         `<tr><td colspan="9" class="text-center text-slate-600 py-6 text-xs">Sipariş kalemleri okunuyor...</td></tr>`;
 
@@ -1637,6 +1657,7 @@ function visibleImportRows() {
     return importRows.filter(r => {
         if (filter === 'new' && r.status !== 'new') return false;
         if (filter === 'conflict' && r.status !== 'diff') return false;
+        if (filter === 'actionable' && r.status !== 'diff' && r.status !== 'new') return false;
         if (filter === 'variance' && !r.hasVariance) return false;
         if (!q) return true;
         return r.customerName.toLowerCase().includes(q)
@@ -1648,6 +1669,7 @@ function visibleImportRows() {
 const IMPORT_STATUS = {
     new:      { label: 'Yeni',            cls: 'text-[#2D4A3E]' },
     same:     { label: 'Kartla aynı',     cls: 'text-[#968B7A]' },
+    newer:    { label: 'Kart daha güncel', cls: 'text-[#968B7A]' },
     diff:     { label: 'Karttan farklı',  cls: 'text-[#9F3D3D]' },
     currency: { label: 'Para birimi uyuşmuyor', cls: 'text-[#B5651D]' },
 };
@@ -1661,10 +1683,15 @@ function renderImportRows() {
 
     const counts = importRows.reduce((a, r) => { a[r.status] = (a[r.status] || 0) + 1; return a; }, {});
     document.getElementById('cp-import-summary').textContent =
-        `Toplam ${importRows.length} satır — ${counts.new || 0} yeni, ${counts.diff || 0} farklı, ${counts.same || 0} aynı, ${counts.currency || 0} para birimi uyuşmayan.`;
+        `Toplam ${importRows.length} satır — ${counts.diff || 0} fiyatı değişen, ${counts.new || 0} kartta olmayan, `
+        + `${(counts.same || 0) + (counts.newer || 0)} kartla uyumlu, ${counts.currency || 0} para birimi uyuşmayan.`;
 
     if (rows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-slate-600 py-6 text-xs">Bu filtreye uyan satır yok.</td></tr>`;
+        const filter = document.getElementById('cp-import-filter').value;
+        const msg = filter === 'conflict'
+            ? 'Fiyatı değişen ürün yok — son siparişlerdeki fiyatlar kartlarla aynı.'
+            : 'Bu filtreye uyan satır yok.';
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-slate-600 py-6 text-xs">${msg}</td></tr>`;
         return;
     }
 
@@ -1678,7 +1705,7 @@ function renderImportRows() {
         // Çoklu fiyat varsa kullanıcı seçsin
         const priceCell = r.hasVariance
             ? `<select data-idx="${idx}" class="imp-price" style="height:30px;font-size:11px;width:auto;min-width:150px;">
-                   ${r.prices.map(p => `<option value="${p.price}" ${p.price === r.chosen ? 'selected' : ''}>${p.price.toFixed(2)} ${sym} · ${p.count} kalem</option>`).join('')}
+                   ${r.prices.map(p => `<option value="${p.price}" ${p.price === r.chosen ? 'selected' : ''}>${p.price.toFixed(2)} ${sym} · ${p.count} kalem${p.lastDate ? ' · son ' + formatDate(p.lastDate) : ''}</option>`).join('')}
                </select>`
             : `<span class="font-mono">${r.chosen.toFixed(2)} ${sym}</span>`;
 
@@ -1713,6 +1740,7 @@ function renderImportRows() {
             if (r.status !== 'currency') {
                 if (!r.existingRow) r.status = 'new';
                 else r.status = Math.abs(r.existingNet - r.chosen) < 0.005 ? 'same' : 'diff';
+                r.selected = r.status === 'diff' || (r.status === 'new' && r.selected);
             }
             renderImportRows();
         });
@@ -1786,11 +1814,18 @@ async function saveImportSelection() {
                     const curList = parseFloat(existing.list_price) || 0;
                     const effectiveList = curList > 0 ? curList : listPrice;
                     existing.list_price = effectiveList;
-                    existing.net_price = r.chosen;
                     existing.discount_rate = effectiveList > 0
                         ? ((effectiveList - r.chosen) / effectiveList * 100)
                         : (parseFloat(existing.discount_rate) || 0);
-                    existing.price_date = lastDate || existing.price_date;
+                    if (hasNet2(existing)) {
+                        // Güncel fiyat v.2'dir — v.1'e yazmak kartın gösterdiği
+                        // fiyatı değiştirmez, satır "farklı" görünmeye devam ederdi.
+                        existing.net_price_2 = r.chosen;
+                        existing.net_price_2_date = lastDate || existing.net_price_2_date;
+                    } else {
+                        existing.net_price = r.chosen;
+                        existing.price_date = lastDate || existing.price_date;
+                    }
                 } else {
                     merged.push({
                         product_id: r.productId || null,

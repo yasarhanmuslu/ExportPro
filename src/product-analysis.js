@@ -18,6 +18,7 @@ import { requireAuth } from './auth/auth.js';
 import { getAccessContext, guardModuleAccess } from './utils/permissions.js';
 import { buildProductIndex, resolveProduct, productKey, productLabel } from './utils/productIdentity.js';
 import { buildOrderReconciliation, renderOrderReconciliation } from './utils/orderReconciliation.js';
+import { isCancelled, isFreeShipment } from './utils/receivables.js';
 
 // ── Sabitler ─────────────────────────────────────────────────────────────────
 
@@ -25,8 +26,8 @@ const CURRENCY_SYMBOLS = { EUR: '€', USD: '$', TRY: '₺', GBP: '£' };
 const CURRENCY_ORDER   = ['EUR', 'USD', 'TRY', 'GBP'];
 
 // Satış & Fiyat Analizi ve Müşteri Sabit Fiyatlar ile aynı hariç tutma kuralı.
-const EXCLUDED_PAYMENT = 'Bedelsiz';
-const EXCLUDED_STATUS  = 'İptal';
+// Bedelsiz (ödeme şekli ya da "Bedelsiz" etiketi) ve İptal siparişler hariç —
+// kural utils/receivables.js'te, Ödeme Takibi / Dashboard ile ortak.
 
 const NOT_IN_CATALOG = '(Katalogda yok)';
 const UNSPECIFIED    = '(Belirtilmemiş)';
@@ -253,8 +254,7 @@ function lineCurrency(item) {
 
 function orderEligible(o) {
     if (!o) return false;
-    if ((o.payment_method || '') === EXCLUDED_PAYMENT) return false;
-    if (Array.isArray(o.status_tags) && o.status_tags.includes(EXCLUDED_STATUS)) return false;
+    if (isFreeShipment(o) || isCancelled(o)) return false;
     if (filters.year !== 'ALL' && orderYear(o) !== filters.year) return false;
     return true;
 }

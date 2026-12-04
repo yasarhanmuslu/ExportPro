@@ -5,6 +5,7 @@ import { getAccessContext } from './utils/permissions.js';
 import { buildReceivables, isCancelled, isFreeShipment, round2 } from './utils/receivables.js';
 import { buildTopCustomers } from './utils/topCustomers.js';
 import { escapeHtml } from './utils/html.js';
+import { isClosedCreditNote } from './utils/creditNoteRules.js';
 
 let monthlyChartInstance = null;
 let currencyChartInstance = null;
@@ -43,8 +44,8 @@ const money = (v, digits = 2) =>
 // henüz bir siparişe işlenmemiş ve iptal edilmemiş Credit Note'lar.
 // (Pano önceden yalnızca 'İncelemede' sayıyordu; o değerde kayıt olmadığı için
 //  kart kalıcı olarak 0 gösteriyordu.)
-const isOpenComplaint = cn =>
-    cn.process_status !== 'Siparişe İşlendi' && cn.process_status !== 'İptal';
+// Kargoyla gönderilen bedelsiz telafi de kapanmış sayılır (creditNoteRules.js).
+const isOpenComplaint = cn => !isClosedCreditNote(cn);
 
 // Her kartın hangi dönemi gösterdiği başlıkta yazılı olsun — yıl seçicisi panonun
 // yalnızca bir kısmını etkiliyor, geri kalanı bilerek tüm yılları kapsıyor.
@@ -627,7 +628,7 @@ function renderCharts(orders) {
 // order_status yedek). Birden çok etiket varsa en belirleyici olan gösterilir.
 // (Eski kod artık hiç doldurulmayan production_status alanını okuyordu → hep "—".)
 const ORDER_TAG_PRIORITY = [
-    'İptal', 'Gecikme', 'Teslim Edildi', 'Ödeme Tamamlandı', 'Bakiye Bekliyor',
+    'İptal', 'Gecikme', 'Bedelsiz', 'Teslim Edildi', 'Ödeme Tamamlandı', 'Bakiye Bekliyor',
     'Sevk Edildi', 'Sevke Hazır', 'Üretimde', 'Üretime Hazır', 'Yeni Müşteri', 'Devam Ediyor',
 ];
 const ORDER_TAG_STYLE = {
@@ -641,6 +642,7 @@ const ORDER_TAG_STYLE = {
     'Üretimde':         { bg: '#EBF4EF', color: '#2D4A3E' },
     'Üretime Hazır':    { bg: '#EBF4EF', color: '#2D4A3E' },
     'Yeni Müşteri':     { bg: '#F3EEFB', color: '#6B4FA0' },
+    'Bedelsiz':         { bg: '#CCFBF1', color: '#115E59' },
     'Devam Ediyor':     { bg: '#FEF3C7', color: '#92400E' },
 };
 function getOrderStatusBadge(order) {

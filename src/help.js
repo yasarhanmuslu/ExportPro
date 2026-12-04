@@ -249,7 +249,8 @@ const pages = [
             </ul>
             <h4>Durum etiketleri</h4>
             <ul>
-                <li>Bir siparişe birden fazla etiket verilebilir: Devam Ediyor, Üretime Hazır, Üretimde, Sevke Hazır, Sevk Edildi, Teslim Edildi, İptal, Yeni Müşteri.</li>
+                <li>Bir siparişe birden fazla etiket verilebilir: Devam Ediyor, Üretime Hazır, Üretimde, Sevke Hazır, Sevk Edildi, Teslim Edildi, İptal, Yeni Müşteri, Bedelsiz.</li>
+                <li><strong>Bedelsiz:</strong> Yalnızca bedelsiz ürünlerden oluşan sipariş. Ödeme şekli "Bedelsiz" gibi ciro, tahsilat ve fiyat analizlerinin dışında tutulur.</li>
                 <li><strong>Otomatik etiketler:</strong> "Bakiye Bekliyor" / "Ödeme Tamamlandı" tahsilata göre, "Gecikme" vade geçince eklenir ve ödeme gelince kalkar.</li>
                 <li>Kartta <strong>Credit Note</strong> etiketi, o siparişe uygulanacak CN olduğunu gösterir; tıklayınca Credit Notes'ta açılır.</li>
             </ul>
@@ -356,7 +357,7 @@ const pages = [
             </ul>
             <h4>Süreç durumu</h4>
             <ul>
-                <li><strong>İncelemede</strong> → <strong>Belge Gönderildi</strong> (karar verildi, henüz siparişe işlenmedi) → <strong>Siparişe İşlendi</strong>. Ayrıca <strong>İptal</strong>.</li>
+                <li><strong>İncelemede</strong> → <strong>Belge Gönderildi</strong> (karar verildi, henüz siparişe işlenmedi) → <strong>Siparişe İşlendi</strong>. Bedelsiz ürün siparişe eklenmeden ayrıca kargoyla gönderildiyse <strong>Kargo ile Gönderildi</strong> (sipariş alanı boş kalır). Ayrıca <strong>İptal</strong>.</li>
                 <li>Üstteki "Siparişe İşlenmeyi Bekleyenler" paneli, sipariş bazında gruplanmış bekleyen mahsup tutarını ve bedelsiz ürün adedini gösterir.</li>
             </ul>
             <h4>Veri girişi</h4>
