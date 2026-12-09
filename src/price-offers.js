@@ -37,7 +37,11 @@ const DEFAULT_FOOTER_CODE = 'İH-FR-010 Rev.05 (22.02.2022)';
 const TERM_KEYS = ['origin', 'delivery', 'hs_code', 'goods', 'payment', 'notes', 'legal', 'seller_name', 'seller_title'];
 const PF_COST_KEYS = ['freight', 'insurance', 'other_costs', 'other_discounts'];
 const PF_LOGI_KEYS = ['pallet_dims', 'pallet_note', 'net_override', 'gross_override'];
-const PALLET_NOTE = { en: 'Pallets Are Stackable', tr: 'Paletler İstiflenebilir' };
+// 09.12.2026 patron: ağırlık tolerans notu eklendi (brüt kısmen net + %10 tahmini).
+const PALLET_NOTE = {
+    en: 'Pallets Are Stackable\nWeights are approximate (tolerance: ±10%)',
+    tr: 'Paletler İstiflenebilir\nAğırlıklar yaklaşıktır (tolerans: ±%10)',
+};
 const BUYER_KEYS = ['company', 'address', 'attention', 'phone', 'mobile', 'email', 'web'];
 
 let ctx = null;

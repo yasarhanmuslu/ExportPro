@@ -94,6 +94,8 @@ function costRows(offer) {
 
 // Toplam satırının etiketi teslim şeklidir (şablon: "EX-WORKS / ISTANBUL : 17.373,46 EUR").
 const deliveryLabel = offer => splitLines(offer.terms?.delivery)[0] || PF(offer).total;
+// Palet ölçüleri (ör. 100x120x120 / 80x120x135 — satır satır) ardından palet notu satırları.
+const pfSideLines = lg => [...splitLines(lg?.pallet_dims), ...splitLines(lg?.pallet_note)];
 
 // ══════════════════════════════════════════════════════════════════
 //  PDF
@@ -286,17 +288,22 @@ export async function buildProformaPdf(offer, productImages) {
     const unitX = valueX + 14, noteX = valueX + 28;
     const logi = [
         { label: P.totalQty,    value: formatQty(totals.qty), extra: yy => { font('bold', FS); doc.text(P.unitPcs, unitX, yy); } },
-        { label: P.totalPallet, value: formatPalletTotal(totals.pallets), extra: yy => {
-            font('bold', FS); doc.text(P.unitPallets, unitX, yy);
-            if (lg.pallet_dims) doc.text(String(lg.pallet_dims), noteX, yy);
-        } },
-        { label: P.netWeight,   value: formatNumber(totals.net, 2), extra: yy => {
-            font('bold', FS); doc.text(P.unitKgs, unitX, yy);
-            if (lg.pallet_note) doc.text(String(lg.pallet_note), noteX, yy);
-        } },
+        { label: P.totalPallet, value: formatPalletTotal(totals.pallets), extra: yy => { font('bold', FS); doc.text(P.unitPallets, unitX, yy); } },
+        { label: P.netWeight,   value: formatNumber(totals.net, 2), extra: yy => { font('bold', FS); doc.text(P.unitKgs, unitX, yy); } },
         { label: P.grossWeight, value: formatNumber(totals.gross, 2), extra: yy => { font('bold', FS); doc.text(P.unitKgs, unitX, yy); } },
         { label: P.transport,   value: lg.transport_mode || '' },
     ];
+    // Palet ölçüleri + palet notu: her satır ayrı satıra (farklı palet tipleri olabilir),
+    // TOTAL PALLET satırından başlayarak alt alta; satırlar yetmezse blok uzar.
+    font('bold', FS);
+    const sideLines = [...pfSideLines(lg)].flatMap(s => doc.splitTextToSize(s, RX + 14 - noteX));
+    while (logi.length < sideLines.length + 1) logi.push({ label: '', value: '' });
+    logi.forEach((row, i) => {
+        const s = i >= 1 ? sideLines[i - 1] : null;
+        if (!s) return;
+        const prev = row.extra;
+        row.extra = yy => { if (prev) prev(yy); font('bold', FS); doc.text(s, noteX, yy); };
+    });
     const sec2H = logi.length * LH + 2;
     ensure(sec2H + 2);
     const boxH2 = 17;
@@ -568,7 +575,6 @@ export async function buildProformaExcel(offer, productImages, bankAccounts = []
 
     // 2) lojistik + satıcı kutusu
     const lg = offer.proforma?.logistics || {};
-    const unitCol = VAL + 1;
     const logiStart = r;
     const netF = lg.net_override != null && lg.net_override !== '' ? Number(lg.net_override)
         : { formula: `SUMPRODUCT(${rng('qty')},${rng('net_kg')})`, result: totals.net };
@@ -576,21 +582,36 @@ export async function buildProformaExcel(offer, productImages, bankAccounts = []
         : { formula: `SUMPRODUCT(${rng('qty')},${rng('gross_kg')})`, result: totals.gross };
     const logiRows = [
         [P.totalQty, { formula: `${col('qty')}${tRow}`, result: totals.qty }, P.unitPcs, null, '0'],
-        [P.totalPallet, { formula: `${col('pallets')}${tRow}`, result: totals.pallets }, P.unitPallets, lg.pallet_dims, '0.##'],
-        [P.netWeight, netF, P.unitKgs, lg.pallet_note, '#,##0.00'],
+        [P.totalPallet, { formula: `${col('pallets')}${tRow}`, result: totals.pallets }, P.unitPallets, null, '0.##'],
+        [P.netWeight, netF, P.unitKgs, null, '#,##0.00'],
         [P.grossWeight, grossF, P.unitKgs, null, '#,##0.00'],
         [P.transport, lg.transport_mode || '', null, null, null],
     ];
+    // Palet ölçüleri + palet notu alt alta (TOTAL PALLET satırından başlar; gerekirse blok uzar).
+    // Sağdaki satıcı kutusu RL'de başladığı için not, değerin hemen sağındaki sütuna yazılır;
+    // birim (Pcs./Pallets/Kgs.) o zaman sayı biçimine eklenir (": 14,9 Pallets").
+    // Değer sütunu ile kutu arasında yer yoksa (tür+seri gizli) notlar bloğun altına iner.
+    const sideLines = pfSideLines(lg);
+    const noteCol = VAL + 1 < RL ? VAL + 1 : null;
+    if (noteCol) {
+        while (logiRows.length < sideLines.length + 1) logiRows.push([null, null, null, null, null]);
+        sideLines.forEach((s, i) => { logiRows[i + 1][3] = s; });
+    }
+    let transportRow = r;
     logiRows.forEach(([label, value, unit, note, fmt]) => {
-        merge(r, LBL1, r, LBL2);
-        put(r, LBL1, label, f({ size: 8 }));
-        const c = put(r, VAL, value, f({ size: 8 }), { alignment: { horizontal: 'left' } });
-        c.numFmt = fmt ? `": "${fmt}` : COLON_FMT;
-        if (unit) put(r, unitCol, unit, f({ size: 8 }));
-        if (note) put(r, unitCol + 1, note, f({ size: 8 }));
+        if (label) {
+            merge(r, LBL1, r, LBL2);
+            put(r, LBL1, label, f({ size: 8 }));
+            const c = put(r, VAL, value, f({ size: 8 }), { alignment: { horizontal: 'left' } });
+            const u = unit ? ` "${unit.replace(/"/g, '')}"` : '';
+            c.numFmt = fmt ? `": "${fmt}${u}` : COLON_FMT;
+            if (label === P.transport) transportRow = r;
+        }
+        if (note) put(r, noteCol, note, f({ size: 8 }));
         r++;
     });
-    const transportCell = ws.getCell(r - 1, VAL);
+    if (!noteCol) sideLines.forEach(s => { put(r, VAL, s, f({ size: 8 })); r++; });
+    const transportCell = ws.getCell(transportRow, VAL);
 
     // satıcı kutusu
     merge(logiStart, RL, logiStart, RV);

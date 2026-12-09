@@ -416,8 +416,8 @@
                         </div>
                         <div class="po-grid-2" style="margin-bottom:12px;">
                             <div class="po-field"><label for="pf-transport">Taşıma Şekli</label><select id="pf-transport"></select></div>
-                            <div class="po-field"><label for="pf-pallet_dims">Palet Ölçüsü</label><input type="text" id="pf-pallet_dims" placeholder="ör. 100x120x125"></div>
-                            <div class="po-field po-span-2"><label for="pf-pallet_note">Palet Notu</label><input type="text" id="pf-pallet_note" placeholder="ör. Pallets Are Stackable"></div>
+                            <div class="po-field"><label for="pf-pallet_dims">Palet Ölçüsü <span class="muted">(her satıra bir ölçü)</span></label><textarea id="pf-pallet_dims" rows="2" placeholder="ör. 100x120x120&#10;80x120x135"></textarea></div>
+                            <div class="po-field po-span-2"><label for="pf-pallet_note">Palet Notu <span class="muted">(her satır ayrı satıra basılır)</span></label><textarea id="pf-pallet_note" rows="2" placeholder="ör. Pallets Are Stackable"></textarea></div>
                             <div class="po-field"><label for="pf-net_override">Net Ağırlık (kg)</label><input type="text" id="pf-net_override"></div>
                             <div class="po-field"><label for="pf-gross_override">Brüt Ağırlık (kg)</label><input type="text" id="pf-gross_override"></div>
                         </div>
