@@ -63,24 +63,116 @@ async function loadFonts() {
     return fontCache;
 }
 
-// URL → { dataUrl, w, h }. Görseller tuvale çizilerek küçültülür (dosya boyutu küçük kalsın).
-export async function loadImageData(url, { maxPx = 320, format = 'image/jpeg' } = {}) {
-    const img = await new Promise((resolve, reject) => {
+function decodeImage(url) {
+    return new Promise((resolve, reject) => {
         const el = new Image();
         el.crossOrigin = 'anonymous';
         el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error('Görsel yüklenemedi: ' + url));
+        el.onerror = () => reject(new Error('Görsel yüklenemedi: ' + String(url).slice(0, 80)));
         el.src = url;
     });
-    const scale = Math.min(1, maxPx / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * scale));
-    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+}
+
+// Ürün fotoğraflarının kenarındaki düz arka planı (beyaz/gri) bulur: köşelerin ortalama
+// rengine yakın olmayan ilk/son satır ve sütun. 08.12.2026: patron görsel hücresindeki
+// boşluktan şikâyet etti — boşluğun bir kısmı fotoğrafın kendi kenar payıydı.
+function contentBox(img) {
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const k = Math.min(1, 400 / Math.max(W, H));
+    const aw = Math.max(1, Math.round(W * k)), ah = Math.max(1, Math.round(H * k));
+    const cv = document.createElement('canvas');
+    cv.width = aw; cv.height = ah;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(img, 0, 0, aw, ah);
+    let data;
+    try { data = cx.getImageData(0, 0, aw, ah).data; } catch { return { sx: 0, sy: 0, sw: W, sh: H, bg: null }; }
+    const px = (x, y) => { const i = (y * aw + x) * 4; return [data[i], data[i + 1], data[i + 2], data[i + 3]]; };
+    const corners = [px(0, 0), px(aw - 1, 0), px(0, ah - 1), px(aw - 1, ah - 1)];
+    const bg = [0, 1, 2].map(ch => corners.reduce((s, p) => s + p[ch], 0) / 4);
+    const TOL = 24;
+    const isBg = (x, y) => {
+        const p = px(x, y);
+        if (p[3] < 16) return true;
+        return Math.abs(p[0] - bg[0]) <= TOL && Math.abs(p[1] - bg[1]) <= TOL && Math.abs(p[2] - bg[2]) <= TOL;
+    };
+    let x0 = aw, y0 = ah, x1 = -1, y1 = -1;
+    for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) {
+        if (isBg(x, y)) continue;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    const bgRgb = bg.map(Math.round);
+    if (x1 < 0 || (x1 - x0) < aw * 0.15 || (y1 - y0) < ah * 0.15) return { sx: 0, sy: 0, sw: W, sh: H, bg: bgRgb };
+    return { sx: x0 / k, sy: y0 / k, sw: (x1 - x0 + 1) / k, sh: (y1 - y0 + 1) / k, bg: bgRgb };
+}
+
+// URL → { dataUrl, w, h }. Görseller tuvale çizilerek küçültülür (dosya boyutu küçük kalsın).
+// analyze: true → fotoğraf KIRPILMAZ; ürünün kapladığı alan (box, çıktı pikseli) ve zemin
+// rengi (bg) da döner — hücreye yerleştirmeyi cellCrop() bunlarla yapar.
+export async function loadImageData(url, { maxPx = 320, format = 'image/jpeg', analyze = false } = {}) {
+    const img = await decodeImage(url);
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const scale = Math.min(1, maxPx / Math.max(W, H));
+    const w = Math.max(1, Math.round(W * scale));
+    const h = Math.max(1, Math.round(H * scale));
     const canvas = document.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const c = canvas.getContext('2d');
     if (format === 'image/jpeg') { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); }
     c.drawImage(img, 0, 0, w, h);
-    return { dataUrl: canvas.toDataURL(format, 0.9), w, h };
+    const out = { dataUrl: canvas.toDataURL(format, 0.9), w, h };
+    if (analyze) {
+        const b = contentBox(img);
+        out.box = { sx: b.sx * scale, sy: b.sy * scale, sw: b.sw * scale, sh: b.sh * scale };
+        out.bg = b.bg || [255, 255, 255];
+    }
+    return out;
+}
+
+// Ürün görselini hücreyi TAMAMEN dolduracak şekilde yerleştirme (09.12.2026, patron:
+// "Ürün Kartları'ndaki gibi resim tüm hücreyi doldursun"). Fotoğrafın hücre oranındaki
+// bir penceresi seçilir:
+//  • Ürün sığıyorsa: fotoğrafın içinde kalan en büyük pencere (Ürün Kartları'ndaki kare
+//    önizleme gibi fotoğraf hücreyi kaplar), ürünün ortasına kaydırılır.
+//  • Ürün sığmıyorsa (ör. uzun pisuar, geniş hücre): ürünü KESMEYEN en küçük pencere;
+//    fotoğrafın dışına taşan kısım fotoğrafın kendi zemin rengiyle (bg) boyanır.
+// Dönüş: görsel pikselinde { sx, sy, sw, sh } (fotoğraf dışına taşabilir).
+export function cellCrop(img, cellW, cellH) {
+    const W = img.w, H = img.h, A = cellW / cellH;
+    const b = img.box || { sx: 0, sy: 0, sw: W, sh: H };
+    const m = Math.max(b.sw, b.sh) * 0.04;                  // ürünün çevresinde ince pay
+    const bw = Math.min(b.sw + 2 * m, img.box ? Infinity : W), bh = Math.min(b.sh + 2 * m, img.box ? Infinity : H);
+    const cx = b.sx + b.sw / 2, cy = b.sy + b.sh / 2;
+    let cw, ch;
+    if (W / H > A) { ch = H; cw = H * A; } else { cw = W; ch = W / A; }
+    if (cw < bw - 0.5 || ch < bh - 0.5) {
+        if (bw / bh > A) { cw = bw; ch = bw / A; } else { ch = bh; cw = bh * A; }
+    }
+    const place = (c, size, full) => (size <= full ? Math.min(Math.max(c - size / 2, 0), full - size) : c - size / 2);
+    return { sx: place(cx, cw, W), sy: place(cy, ch, H), sw: cw, sh: ch };
+}
+
+const cropOverflows = (img, k) => k.sx < -0.5 || k.sy < -0.5 || k.sx + k.sw > img.w + 0.5 || k.sy + k.sh > img.h + 0.5;
+
+// Excel için: görsel hücre oranında, hücreyi dolduran bir PNG'ye çizilir (bkz. cellCrop).
+// Görsel hücrenin İKİ köşesine bağlanır (twoCell) — piksel ofsetine dayanmadığından
+// Excel 2010 dahil her sürümde aynı yerde durur. Kenarda 1 px saydam pay: hücre çizgisi görünsün.
+export async function cropImageToBox(img, boxW, boxH, insetPx = 1) {
+    const el = await decodeImage(img.dataUrl);
+    const S = 3;                                    // çözünürlük çarpanı (baskıda net görünsün)
+    const cw = Math.max(1, Math.round(boxW * S)), ch = Math.max(1, Math.round(boxH * S));
+    const cv = document.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    const c = cv.getContext('2d');
+    const ix = insetPx * S, iw = cw - 2 * ix, ih = ch - 2 * ix;
+    const k = cellCrop(img, iw, ih);
+    const s = iw / k.sw;
+    c.save();
+    c.beginPath(); c.rect(ix, ix, iw, ih); c.clip();
+    c.fillStyle = `rgb(${(img.bg || [255, 255, 255]).join(',')})`;
+    c.fillRect(ix, ix, iw, ih);
+    c.drawImage(el, ix - k.sx * s, ix - k.sy * s, img.w * s, img.h * s);
+    c.restore();
+    return cv.toDataURL('image/png');
 }
 
 // Logo/kartvizit: yalnızca BAŞARILI yüklemeler önbelleğe alınır.
@@ -102,7 +194,7 @@ function fit(imgW, imgH, boxW, boxH) {
 }
 
 const L_ = offer => LABELS[offer.language] || LABELS.en;
-const titleKind = offer => (offer.options?.title_kind === 'offer' ? 'offer' : 'proforma');
+const titleKind = offer => (offer.doc_type !== 'proforma' && offer.options?.title_kind === 'offer' ? 'offer' : 'proforma');
 const splitLines = s => String(s || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 const descSize = offer => Number(offer.options?.desc_size) || DEFAULT_DESC_SIZE;
 const descBold = offer => offer.options?.desc_bold !== false;
@@ -119,7 +211,9 @@ function visibleColumns(offer) {
     const L = L_(offer).cols;
     const o = offer.options || {};
     return [
-        { key: 'picture',     label: L.picture,     pdfW: xlMM(14.6, 1.6), xlW: 16.2 },          // B + C
+        // 08.12.2026: 16,2 → 12,5 (≈21,6 → 16,2 mm). 10 mm'lik satırda yatay ürün görseli
+        // sütunun yarısını boş bırakıyordu; kazanılan genişlik TANIM'a geçer.
+        { key: 'picture',     label: L.picture,     pdfW: xlMM(12.5),      xlW: 12.5 },
         o.show_type  !== false && { key: 'type',  label: L.type,  pdfW: xlMM(11.3), xlW: 11.3 },  // D
         o.show_serie !== false && { key: 'serie', label: L.serie, pdfW: xlMM(9.9),  xlW: 9.9 },   // E
         { key: 'code',        label: L.code,        pdfW: xlMM(24.0),      xlW: 24 },            // F
@@ -226,27 +320,167 @@ function fitFontSize(doc, text, style, maxW, base, min = 4.4) {
 // ══════════════════════════════════════════════════════════════════
 //  PDF
 // ══════════════════════════════════════════════════════════════════
-export async function buildOfferPdf(offer, productImages) {
+// Arimo gömülü boş A4 belge (teklif ve proforma ortak)
+export async function newPdfDoc() {
     if (!window.jspdf?.jsPDF) throw new Error('PDF kütüphanesi yüklenmedi (jsPDF).');
-    const wantCard = offer.options?.show_card !== false;
-    const [fonts, logo, card] = await Promise.all([
-        loadFonts(), loadBrand('logo', LOGO_URL, 900), wantCard ? loadBrand('card', CARD_URL, 1200) : null,
-    ]);
-    const warnings = [];
-    if (wantCard && !card) warnings.push('Kartvizit görseli yüklenemedi; dosya kartvizitsiz oluşturuldu. Sayfayı yenileyip tekrar deneyin.');
-
-    const L = L_(offer);
-    const kind = titleKind(offer);
-    const dSize = descSize(offer), dBold = descBold(offer);
+    const fonts = await loadFonts();
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     doc.addFileToVFS('Arimo-Regular.ttf', fonts.normal);
     doc.addFont('Arimo-Regular.ttf', 'Arimo', 'normal');
     doc.addFileToVFS('Arimo-Bold.ttf', fonts.bold);
     doc.addFont('Arimo-Bold.ttf', 'Arimo', 'bold');
+    return doc;
+}
 
+export function pdfTools(doc) {
+    return {
+        font: (style, size, color = C.ink) => { doc.setFont('Arimo', style); doc.setFontSize(size); doc.setTextColor(...color); },
+        lw: w => { doc.setDrawColor(...C.ink); doc.setLineWidth(w); },
+    };
+}
+
+// Ürün görseli hücreyi doldurur (bkz. cellCrop); hücre dışına taşan kısım kırpma
+// yoluyla (clip) gizlenir. inset: hücre çizgisi görünsün diye ince pay (mm).
+export function drawCellImage(doc, img, cell, inset = 0.2) {
+    const x = cell.x + inset, y = cell.y + inset, w = cell.width - 2 * inset, h = cell.height - 2 * inset;
+    const k = cellCrop(img, w, h);
+    const s = w / k.sw;
+    doc.saveGraphicsState();
+    doc.rect(x, y, w, h, null);
+    doc.clip();
+    doc.discardPath();
+    if (cropOverflows(img, k)) {
+        doc.setFillColor(...(img.bg || [255, 255, 255]));
+        doc.rect(x, y, w, h, 'F');
+    }
+    doc.addImage(img.dataUrl, 'JPEG', x - k.sx * s, y - k.sy * s, img.w * s, img.h * s);
+    doc.restoreGraphicsState();
+}
+
+export async function buildOfferPdf(offer, productImages) {
+    const wantCard = offer.options?.show_card !== false;
+    const [doc, logo, card] = await Promise.all([
+        newPdfDoc(), loadBrand('logo', LOGO_URL, 900), wantCard ? loadBrand('card', CARD_URL, 1200) : null,
+    ]);
+    const warnings = [];
+    if (wantCard && !card) warnings.push('Kartvizit görseli yüklenemedi; dosya kartvizitsiz oluşturuldu. Sayfayı yenileyip tekrar deneyin.');
+
+    const L = L_(offer);
+    const dSize = descSize(offer), dBold = descBold(offer);
     const M = 6, PW = 210, PH = 297, W = PW - 2 * M;
-    const font = (style, size, color = C.ink) => { doc.setFont('Arimo', style); doc.setFontSize(size); doc.setTextColor(...color); };
-    const lw = w => { doc.setDrawColor(...C.ink); doc.setLineWidth(w); };
+    const { font, lw } = pdfTools(doc);
+
+    const headBottom = drawPdfHeader(doc, offer, logo);
+
+    // ── Ürün tablosu ──
+    const cols = visibleColumns(offer);
+    const items = offer.items || [];
+    const idx = key => cols.findIndex(c => c.key === key);
+    const picIdx = idx('picture'), descIdx = idx('description'), netIdx = idx('net'), palIdx = idx('pallet');
+    const fixedW = cols.reduce((n, c) => n + (c.pdfW === 'auto' ? 0 : c.pdfW), 0);
+    const descW = W - fixedW;
+    // Excel hücresi gibi dar iç boşluk (yatay 0,7 mm); satır yüksekliği şablondaki 42 pt × %66 ≈ 9,8 mm.
+    const PADX = 0.7, PADY = 0.8;
+    const PAD = PADX;
+    const descLayouts = items.map(it => layoutRuns(doc, descRuns(it), descW - 2 * PADX, dSize, dBold));
+    const MIN_ROW = 9.8;
+    const BODY_PT = XL_PT(9), HEAD_PT = XL_PT(8);
+    const colW = i => (cols[i].pdfW === 'auto' ? descW : cols[i].pdfW) - 2 * PADX;
+    const SINGLE_LINE = new Set(['code', 'net', 'pallet', 'qty']);
+
+    const columnStyles = {};
+    cols.forEach((c, i) => {
+        columnStyles[i] = {
+            cellWidth: c.pdfW === 'auto' ? descW : c.pdfW,
+            halign: ['type', 'serie', 'code', 'description', 'hole'].includes(c.key) ? 'left' : 'center',
+        };
+    });
+
+    let headBottoms = [];
+    doc.autoTable({
+        startY: headBottom + 2.7,
+        margin: { left: M, right: M, top: 10, bottom: 14 },
+        head: [cols.map(c => c.label)],
+        body: items.map(it => cols.map(c => cellText(it, c.key, offer))),
+        theme: 'grid',
+        rowPageBreak: 'avoid',
+        showHead: 'everyPage',
+        styles: {
+            font: 'Arimo', fontStyle: 'bold', fontSize: BODY_PT, textColor: C.ink, valign: 'middle', overflow: 'linebreak',
+            cellPadding: { top: PADY, bottom: PADY, left: PADX, right: PADX }, lineColor: C.ink, lineWidth: 0.15,
+        },
+        headStyles: { fillColor: [255, 255, 255], textColor: C.ink, fontStyle: 'bold', fontSize: HEAD_PT, halign: 'center', valign: 'top', minCellHeight: 8.5 },
+        bodyStyles: { minCellHeight: MIN_ROW },
+        columnStyles,
+        didParseCell: (data) => {
+            const ci = data.column.index;
+            if (data.section === 'head') {
+                data.cell.styles.halign = 'center';
+                if (ci === netIdx) data.cell.styles.textColor = C.blue;
+                // Başlık kelimeleri ortadan bölünmesin ("QUANTIT/Y" olmasın): en uzun kelime sığmalı.
+                const words = String(cols[ci].label).split(/\s+/);
+                data.cell.styles.fontSize = Math.min(...words.map(wd => fitFontSize(doc, wd, 'bold', colW(ci), HEAD_PT)));
+                return;
+            }
+            if (ci === netIdx) data.cell.styles.textColor = C.blue;
+            if (ci === palIdx) data.cell.styles.textColor = C.red;
+            if (SINGLE_LINE.has(cols[ci].key)) {
+                data.cell.styles.fontSize = fitFontSize(doc, data.cell.raw, 'bold', colW(ci), BODY_PT);
+            }
+            if (ci === descIdx) {
+                const lines = descLayouts[data.row.index] || [[]];
+                data.cell.styles.minCellHeight = Math.max(MIN_ROW, lines.length * lineH(dSize) + 2 * PADY + 0.6);
+            }
+        },
+        didDrawCell: (data) => {
+            const cell = data.cell;
+            if (data.section === 'head') {
+                if (data.column.index === 0) headBottoms.push(cell.y + cell.height);
+                return;
+            }
+            const it = items[data.row.index];
+            if (!it) return;
+
+            if (data.column.index === picIdx) {
+                const img = it.image_path ? productImages.get(it.image_path) : null;
+                if (img) drawCellImage(doc, img, cell);
+                return;
+            }
+
+            if (data.column.index === descIdx) drawDescCell(doc, descLayouts[data.row.index] || [], cell, dSize, PAD);
+        },
+        didDrawPage: () => {
+            // Şablondaki gibi: başlık satırının altında kalın çizgi (her sayfada)
+            const yb = headBottoms[headBottoms.length - 1];
+            if (yb) { lw(0.6); doc.line(M, yb, PW - M, yb); }
+        },
+    });
+    return finishOfferPdf(doc, offer, { card, warnings, L, font, lw });
+}
+
+// Zengin tanımı hücreye dikey ortalı çizer.
+export function drawDescCell(doc, lines, cell, dSize, pad) {
+    const { font } = pdfTools(doc);
+    const lh = lineH(dSize);
+    let y = cell.y + (cell.height - lines.length * lh) / 2 + lh * 0.8;
+    lines.forEach(line => {
+        let x = cell.x + pad;
+        line.forEach(seg => {
+            font(seg.b ? 'bold' : 'normal', dSize, seg.c ? hexToRgb(seg.c) : C.ink);
+            doc.text(seg.t, x, y);
+            x += seg.w;
+        });
+        y += lh;
+    });
+}
+
+// Üst blok + başlık şeridi + PI bloğu (teklif ve proforma ortak). PI bloğunun alt
+// kenarının y'sini döndürür.
+export function drawPdfHeader(doc, offer, logo) {
+    const L = L_(offer);
+    const kind = titleKind(offer);
+    const M = 6, PW = 210, W = PW - 2 * M;
+    const { font, lw } = pdfTools(doc);
 
     // ── Üst blok: çerçeve + satıcı kutusu + alıcı kutusu ──
     const topY = 6, topH = 25.5;
@@ -312,105 +546,12 @@ export async function buildOfferPdf(offer, productImages) {
         doc.text(ln, M + iW + 1, y);
     });
 
-    // ── Ürün tablosu ──
-    const cols = visibleColumns(offer);
-    const items = offer.items || [];
-    const idx = key => cols.findIndex(c => c.key === key);
-    const picIdx = idx('picture'), descIdx = idx('description'), netIdx = idx('net'), palIdx = idx('pallet'), codeIdx = idx('code');
-    const fixedW = cols.reduce((n, c) => n + (c.pdfW === 'auto' ? 0 : c.pdfW), 0);
-    const descW = W - fixedW;
-    // Excel hücresi gibi dar iç boşluk (yatay 0,7 mm); satır yüksekliği şablondaki 42 pt × %66 ≈ 9,8 mm.
-    const PADX = 0.7, PADY = 0.8;
-    const PAD = PADX;
-    const descLayouts = items.map(it => layoutRuns(doc, descRuns(it), descW - 2 * PADX, dSize, dBold));
-    const MIN_ROW = 9.8;
-    const BODY_PT = XL_PT(9), HEAD_PT = XL_PT(8);
-    const colW = i => (cols[i].pdfW === 'auto' ? descW : cols[i].pdfW) - 2 * PADX;
-    const SINGLE_LINE = new Set(['code', 'net', 'pallet', 'qty']);
+    return iY + rows.length * iStep + 0.8;
+}
 
-    const columnStyles = {};
-    cols.forEach((c, i) => {
-        columnStyles[i] = {
-            cellWidth: c.pdfW === 'auto' ? descW : c.pdfW,
-            halign: ['type', 'serie', 'code', 'description', 'hole'].includes(c.key) ? 'left' : 'center',
-        };
-    });
-
-    let headBottoms = [];
-    doc.autoTable({
-        startY: iY + rows.length * iStep + 3.5,
-        margin: { left: M, right: M, top: 10, bottom: 14 },
-        head: [cols.map(c => c.label)],
-        body: items.map(it => cols.map(c => cellText(it, c.key, offer))),
-        theme: 'grid',
-        rowPageBreak: 'avoid',
-        showHead: 'everyPage',
-        styles: {
-            font: 'Arimo', fontStyle: 'bold', fontSize: BODY_PT, textColor: C.ink, valign: 'middle', overflow: 'linebreak',
-            cellPadding: { top: PADY, bottom: PADY, left: PADX, right: PADX }, lineColor: C.ink, lineWidth: 0.15,
-        },
-        headStyles: { fillColor: [255, 255, 255], textColor: C.ink, fontStyle: 'bold', fontSize: HEAD_PT, halign: 'center', valign: 'top', minCellHeight: 8.5 },
-        bodyStyles: { minCellHeight: MIN_ROW },
-        columnStyles,
-        didParseCell: (data) => {
-            const ci = data.column.index;
-            if (data.section === 'head') {
-                data.cell.styles.halign = 'center';
-                if (ci === netIdx) data.cell.styles.textColor = C.blue;
-                // Başlık kelimeleri ortadan bölünmesin ("QUANTIT/Y" olmasın): en uzun kelime sığmalı.
-                const words = String(cols[ci].label).split(/\s+/);
-                data.cell.styles.fontSize = Math.min(...words.map(wd => fitFontSize(doc, wd, 'bold', colW(ci), HEAD_PT)));
-                return;
-            }
-            if (ci === netIdx) data.cell.styles.textColor = C.blue;
-            if (ci === palIdx) data.cell.styles.textColor = C.red;
-            if (SINGLE_LINE.has(cols[ci].key)) {
-                data.cell.styles.fontSize = fitFontSize(doc, data.cell.raw, 'bold', colW(ci), BODY_PT);
-            }
-            if (ci === descIdx) {
-                const lines = descLayouts[data.row.index] || [[]];
-                data.cell.styles.minCellHeight = Math.max(MIN_ROW, lines.length * lineH(dSize) + 2 * PADY + 0.6);
-            }
-        },
-        didDrawCell: (data) => {
-            const cell = data.cell;
-            if (data.section === 'head') {
-                if (data.column.index === 0) headBottoms.push(cell.y + cell.height);
-                return;
-            }
-            const it = items[data.row.index];
-            if (!it) return;
-
-            if (data.column.index === picIdx) {
-                const img = it.image_path ? productImages.get(it.image_path) : null;
-                if (!img) return;
-                const s = fit(img.w, img.h, cell.width - 1.6, cell.height - 1.6);
-                doc.addImage(img.dataUrl, 'JPEG', cell.x + 0.8, cell.y + (cell.height - s.h) / 2, s.w, s.h);
-                return;
-            }
-
-            if (data.column.index === descIdx) {
-                const lines = descLayouts[data.row.index] || [];
-                const lh = lineH(dSize);
-                let y = cell.y + (cell.height - lines.length * lh) / 2 + lh * 0.8;
-                lines.forEach(line => {
-                    let x = cell.x + PAD;
-                    line.forEach(seg => {
-                        font(seg.b ? 'bold' : 'normal', dSize, seg.c ? hexToRgb(seg.c) : C.ink);
-                        doc.text(seg.t, x, y);
-                        x += seg.w;
-                    });
-                    y += lh;
-                });
-            }
-        },
-        didDrawPage: () => {
-            // Şablondaki gibi: başlık satırının altında kalın çizgi (her sayfada)
-            const yb = headBottoms[headBottoms.length - 1];
-            if (yb) { lw(0.6); doc.line(M, yb, PW - M, yb); }
-        },
-    });
-
+// Teklif tablosundan sonrası: kapanış şeridi, alt bilgiler, sayfa altı.
+function finishOfferPdf(doc, offer, { card, warnings, L, font, lw }) {
+    const M = 6, PW = 210, PH = 297, W = PW - 2 * M;
     // Tablo sonu: kalın çizgi + boş kapanış şeridi
     let y = doc.lastAutoTable.finalY;
     lw(0.6); doc.line(M, y, PW - M, y);
@@ -487,6 +628,13 @@ export async function buildOfferPdf(offer, productImages) {
 // görselleri hücrenin sol üstüne yapışık ve küçük çıkıyordu (14.11.2026). Bu yüzden
 // tüm görseller Excel'in kendi piksel hesabıyla (sütun px = 7·genişlik + 5,
 // satır px = punto × 96/72) "nativeCol/nativeColOff" (EMU) olarak yerleştirilir.
+// Ürün görselini hücreye iki köşesinden bağlar (col/row 1 tabanlı). Bkz. cropImageToBox.
+export async function addCellImage(wb, ws, img, col, row, boxWpx, boxHpx) {
+    const png = await cropImageToBox(img, boxWpx, boxHpx);
+    const id = wb.addImage({ base64: png, extension: 'png' });
+    ws.addImage(id, { tl: { col: col - 1, row: row - 1 }, br: { col, row }, editAs: 'twoCell' });
+}
+
 const XL_FONT = 'Arial';
 const EMU_PER_PX = 9525;
 const ptToPx = pt => pt * 96 / 72;
@@ -515,105 +663,9 @@ export async function buildOfferExcel(offer, productImages) {
     const dPt = Math.round(descSize(offer) / 0.662 * 2) / 2;
     const dBold = descBold(offer);
 
-    const wb = new window.ExcelJS.Workbook();
-    wb.creator = SELLER.name;
-    const ws = wb.addWorksheet(L.titles[kind].slice(0, 31), {
-        pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
-                     margins: { left: 0.2, right: 0.2, top: 0.3, bottom: 0.45, header: 0.15, footer: 0.2 } },
-        views: [{ showGridLines: false }],
-    });
-    ws.columns = cols.map(c => ({ width: c.xlW }));
-
-    // ── Excel piksel ölçüleri ──
-    const colPx = c => Math.trunc(7 * cols[c - 1].xlW + 5);                // c: 1 tabanlı
-    const rowHeights = {};                                                 // satır no → punto
-    const setH = (r, pt) => { rowHeights[r] = pt; ws.getRow(r).height = pt; };
-    const rowPx = r => ptToPx(rowHeights[r] ?? 15);
-    // Sayfadaki mutlak x (px, A sütununun solundan) → { nativeCol, nativeColOff }
-    const xAnchor = xPx => {
-        let c = 1, x = xPx;
-        while (c < N && x >= colPx(c)) { x -= colPx(c); c++; }
-        return { nativeCol: c - 1, nativeColOff: Math.round(Math.max(0, x) * EMU_PER_PX) };
-    };
-    const colLeft = c => { let x = 0; for (let k = 1; k < c; k++) x += colPx(k); return x; };
-    const yAnchor = (r, yOffPx) => {
-        let rr = r, y = yOffPx;
-        while (y >= rowPx(rr)) { y -= rowPx(rr); rr++; }
-        return { nativeRow: rr - 1, nativeRowOff: Math.round(Math.max(0, y) * EMU_PER_PX) };
-    };
-    const placeImage = (img, ext, xPx, row, yOffPx, w, h) => {
-        const id = wb.addImage({ base64: img.dataUrl, extension: ext });
-        ws.addImage(id, { tl: { ...xAnchor(xPx), ...yAnchor(row, yOffPx) }, ext: { width: w, height: h } });
-    };
-
-    const f = (o = {}) => ({ name: XL_FONT, size: 9, bold: true, color: { argb: 'FF000000' }, ...o });
-    const thin = { style: 'thin', color: { argb: 'FF000000' } };
-    const thick = { style: 'medium', color: { argb: 'FF000000' } };
-    const solid = rgb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: argb(rgb) } });
-    const merge = (r1, c1, r2, c2) => { if (r1 !== r2 || c1 !== c2) ws.mergeCells(r1, c1, r2, c2); };
-    const put = (r, c, value, font, extra = {}) => {
-        const cell = ws.getCell(r, c);
-        cell.value = value;
-        if (font) cell.font = font;
-        Object.assign(cell, extra);
-        return cell;
-    };
-    const outline = (r1, c1, r2, c2, side = thin) => {
-        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
-            const b = { ...(ws.getCell(r, c).border || {}) };
-            if (r === r1) b.top = side;
-            if (r === r2) b.bottom = side;
-            if (c === c1) b.left = side;
-            if (c === c2) b.right = side;
-            ws.getCell(r, c).border = b;
-        }
-    };
-
-    // ── Üst blok (satır 2–9): satıcı kutusu A..sellerEnd, alıcı kutusu tanım..son ──
-    setH(1, 6);
-    for (let r = 2; r <= 9; r++) setH(r, 13);
-    if (logo) {
-        const boxW = colLeft(sellerEnd + 1);
-        const s = fit(logo.w, logo.h, Math.min(boxW - 16, 170), 46);
-        placeImage(logo, 'png', (boxW - s.w) / 2, 2, 4, s.w, s.h);
-    }
-    [[SELLER.name, 9, true], [SELLER.address[0], 8, false], [SELLER.address[1], 8, false], [`Tel: ${SELLER.phone}`, 8, false]]
-        .forEach(([txt, sz, b], i) => {
-            const r = 6 + i;
-            merge(r, 1, r, sellerEnd);
-            put(r, 1, txt, f({ size: sz, bold: b }), { alignment: { horizontal: 'center', vertical: 'middle' } });
-        });
-    outline(2, 1, 9, sellerEnd);
-
-    buyerRows(offer).forEach((b, i) => {
-        const r = 2 + i;
-        put(r, descCol, b.label, f(), { alignment: { horizontal: 'right', vertical: 'middle' } });
-        merge(r, colourCol, r, N);
-        put(r, colourCol, ': ' + (b.value || ''), f(), { alignment: { horizontal: 'left', vertical: 'middle' } });
-    });
-    outline(2, descCol, 9, N);
-
-    // ── Başlık şeridi (11) ──
-    setH(10, 6);
-    setH(11, 17);
-    merge(11, 1, 11, N);
-    put(11, 1, L.titles[kind].split('').join(' '), f({ size: 12 }), { alignment: { horizontal: 'center', vertical: 'middle' } });
-    outline(11, 1, 11, N);
-
-    // ── PI bloğu (13–16) + sarı not ──
-    setH(12, 6);
-    const notes = noteLines(offer);
-    infoRows(offer).forEach((info, i) => {
-        const r = 13 + i;
-        setH(r, 12.75);
-        put(r, 1, info.label, f({ size: 8 }), { alignment: { vertical: 'middle' } });
-        put(r, 2, ': ' + info.value, f({ size: 8 }), { alignment: { horizontal: 'left', vertical: 'middle' } });
-        if (notes[i]) {
-            merge(r, 3, r, Math.max(3, codeCol));
-            put(r, 3, notes[i], f({ size: 8, color: { argb: argb(C.red) } }), { fill: solid(C.amber), alignment: { vertical: 'middle' } });
-        }
-    });
-    outline(13, 1, 16, 2);
+    const { wb, ws, kit } = newExcelSheet(L.titles[kind], cols.map(c => c.xlW));
+    const { colPx, setH, rowPx, colLeft, placeImage, f, thin, thick, solid, merge, put, outline } = kit;
+    writeExcelHeader(kit, offer, logo, { descCol, codeCol, colourCol, sellerEnd, N });
 
     // ── Ürün tablosu ──
     setH(17, 6);
@@ -634,6 +686,7 @@ export async function buildOfferExcel(offer, productImages) {
 
     const items = offer.items || [];
     const picCol = ci('picture');
+    const pics = [];
     items.forEach((it, k) => {
         const r = hRow + 1 + k;
         const runs = descRuns(it);
@@ -665,12 +718,9 @@ export async function buildOfferExcel(offer, productImages) {
         });
 
         const img = it.image_path ? productImages.get(it.image_path) : null;
-        if (img && picCol) {
-            const boxW = colPx(picCol), boxH = rowPx(r);
-            const s = fit(img.w, img.h, boxW - 8, boxH - 6);
-            placeImage(img, 'jpeg', colLeft(picCol) + (boxW - s.w) / 2, r, (boxH - s.h) / 2, s.w, s.h);
-        }
+        if (img && picCol) pics.push({ img, row: r });
     });
+    for (const p of pics) await addCellImage(wb, ws, p.img, picCol, p.row, colPx(picCol), rowPx(p.row));
 
     // Kapanış şeridi
     const closeRow = hRow + items.length + 1;
@@ -720,3 +770,125 @@ export async function buildOfferExcel(offer, productImages) {
         warnings,
     };
 }
+
+// ── Excel ortak: çalışma kitabı + ölçü/biçim yardımcıları ─────────────
+// widths: sütun genişlikleri (Excel birimi). Görseller Excel'in kendi piksel
+// hesabıyla yerleştirilir (sütun px = trunc(7·w+5), satır px = punto × 96/72).
+export function newExcelSheet(title, widths) {
+    if (!window.ExcelJS) throw new Error('Excel kütüphanesi yüklenmedi (ExcelJS).');
+    const wb = new window.ExcelJS.Workbook();
+    wb.creator = SELLER.name;
+    wb.calcProperties = { fullCalcOnLoad: true };   // formüller açılışta yeniden hesaplansın
+    const ws = wb.addWorksheet(String(title).slice(0, 31), {
+        pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+                     margins: { left: 0.2, right: 0.2, top: 0.3, bottom: 0.45, header: 0.15, footer: 0.2 } },
+        views: [{ showGridLines: false }],
+    });
+    ws.columns = widths.map(w => ({ width: w }));
+    const N = widths.length;
+
+    const colPx = c => Math.trunc(7 * widths[c - 1] + 5);                  // c: 1 tabanlı
+    const rowHeights = {};                                                 // satır no → punto
+    const setH = (r, pt) => { rowHeights[r] = pt; ws.getRow(r).height = pt; };
+    const rowPx = r => ptToPx(rowHeights[r] ?? 15);
+    const xAnchor = xPx => {
+        let c = 1, x = xPx;
+        while (c < N && x >= colPx(c)) { x -= colPx(c); c++; }
+        return { nativeCol: c - 1, nativeColOff: Math.round(Math.max(0, x) * EMU_PER_PX) };
+    };
+    const colLeft = c => { let x = 0; for (let k = 1; k < c; k++) x += colPx(k); return x; };
+    const yAnchor = (r, yOffPx) => {
+        let rr = r, y = yOffPx;
+        while (y >= rowPx(rr)) { y -= rowPx(rr); rr++; }
+        return { nativeRow: rr - 1, nativeRowOff: Math.round(Math.max(0, y) * EMU_PER_PX) };
+    };
+    const placeImage = (img, ext, xPx, row, yOffPx, w, h) => {
+        const id = wb.addImage({ base64: img.dataUrl, extension: ext });
+        ws.addImage(id, { tl: { ...xAnchor(xPx), ...yAnchor(row, yOffPx) }, ext: { width: w, height: h } });
+    };
+
+    const f = (o = {}) => ({ name: XL_FONT, size: 9, bold: true, color: { argb: 'FF000000' }, ...o });
+    const thin = { style: 'thin', color: { argb: 'FF000000' } };
+    const thick = { style: 'medium', color: { argb: 'FF000000' } };
+    const solid = rgb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: argb(rgb) } });
+    const merge = (r1, c1, r2, c2) => { if (r1 !== r2 || c1 !== c2) ws.mergeCells(r1, c1, r2, c2); };
+    const put = (r, c, value, font, extra = {}) => {
+        const cell = ws.getCell(r, c);
+        cell.value = value;
+        if (font) cell.font = font;
+        Object.assign(cell, extra);
+        return cell;
+    };
+    const outline = (r1, c1, r2, c2, side = thin) => {
+        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+            const b = { ...(ws.getCell(r, c).border || {}) };
+            if (r === r1) b.top = side;
+            if (r === r2) b.bottom = side;
+            if (c === c1) b.left = side;
+            if (c === c2) b.right = side;
+            ws.getCell(r, c).border = b;
+        }
+    };
+    const kit = { wb, ws, N, colPx, setH, rowPx, colLeft, placeImage, f, thin, thick, solid, merge, put, outline };
+    return { wb, ws, kit };
+}
+
+// Satır 1–16: satıcı/alıcı kutuları, başlık şeridi, PI bloğu + sarı not (teklif ve proforma ortak).
+export function writeExcelHeader(kit, offer, logo, { descCol, codeCol, colourCol, sellerEnd, N }) {
+    const { setH, colLeft, placeImage, f, solid, merge, put, outline } = kit;
+    const L = L_(offer);
+    const kind = titleKind(offer);
+
+    // ── Üst blok (satır 2–9): satıcı kutusu A..sellerEnd, alıcı kutusu tanım..son ──
+    setH(1, 6);
+    for (let r = 2; r <= 9; r++) setH(r, 13);
+    if (logo) {
+        const boxW = colLeft(sellerEnd + 1);
+        const s = fit(logo.w, logo.h, Math.min(boxW - 16, 170), 46);
+        placeImage(logo, 'png', (boxW - s.w) / 2, 2, 4, s.w, s.h);
+    }
+    [[SELLER.name, 9, true], [SELLER.address[0], 8, false], [SELLER.address[1], 8, false], [`Tel: ${SELLER.phone}`, 8, false]]
+        .forEach(([txt, sz, b], i) => {
+            const r = 6 + i;
+            merge(r, 1, r, sellerEnd);
+            put(r, 1, txt, f({ size: sz, bold: b }), { alignment: { horizontal: 'center', vertical: 'middle' } });
+        });
+    outline(2, 1, 9, sellerEnd);
+
+    buyerRows(offer).forEach((b, i) => {
+        const r = 2 + i;
+        put(r, descCol, b.label, f(), { alignment: { horizontal: 'right', vertical: 'middle' } });
+        merge(r, colourCol, r, N);
+        put(r, colourCol, ': ' + (b.value || ''), f(), { alignment: { horizontal: 'left', vertical: 'middle' } });
+    });
+    outline(2, descCol, 9, N);
+
+    // ── Başlık şeridi (11) ──
+    setH(10, 6);
+    setH(11, 17);
+    merge(11, 1, 11, N);
+    put(11, 1, L.titles[kind].split('').join(' '), f({ size: 12 }), { alignment: { horizontal: 'center', vertical: 'middle' } });
+    outline(11, 1, 11, N);
+
+    // ── PI bloğu (13–16) + sarı not ──
+    setH(12, 6);
+    const notes = noteLines(offer);
+    infoRows(offer).forEach((info, i) => {
+        const r = 13 + i;
+        setH(r, 12.75);
+        put(r, 1, info.label, f({ size: 8 }), { alignment: { vertical: 'middle' } });
+        put(r, 2, ': ' + info.value, f({ size: 8 }), { alignment: { horizontal: 'left', vertical: 'middle' } });
+        if (notes[i]) {
+            merge(r, 3, r, Math.max(3, codeCol));
+            put(r, 3, notes[i], f({ size: 8, color: { argb: argb(C.red) } }), { fill: solid(C.amber), alignment: { vertical: 'middle' } });
+        }
+    });
+    outline(13, 1, 16, 2);
+}
+
+// Proforma çıktısı (proformaExport.js) aynı yardımcıları kullanır — kopya yok.
+export {
+    C, hexToRgb, loadBrand, fit, layoutRuns, lineH, fitFontSize, LOGO_URL, CARD_URL,
+    splitLines, descSize, descBold, buyerRows, infoRows, noteLines, termRows, L_, XL_FONT, argb, ptToPx,
+    titleKind, xlMM, XL_PT,
+};

@@ -42,18 +42,23 @@ export function flagDefaults(row = {}) {
 /**
  * Bir modül için işaret arayüzü kurar.
  *
- * @param {string}   opts.table       Kolonun yoklanacağı tablo ('order_items' / 'quotation_items')
+ * @param {string}   opts.table       Kolonun yoklanacağı tablo ('order_items' / 'quotation_items').
+ *                                    null → kalemler jsonb'de (Fiyat Teklifi / Proforma), yoklama yok.
  * @param {object}   opts.supabase    Supabase istemcisi
  * @param {function} opts.getBuffer   Güncel kalem tamponunu döndüren fonksiyon
  * @param {string}   opts.sqlHint     Kolon yoksa konsola yazılacak script adı
+ * @param {string}   opts.priceField  Kalemde birim fiyat alanı (varsayılan unit_price)
+ * @param {string}   opts.codeField   Kalemde ürün kodu alanı (varsayılan product_code)
+ * @param {function} opts.onToggle    İşaret değişince çağrılır (item, field)
  */
-export function createPriceFlags({ table, supabase, getBuffer, sqlHint }) {
-    let enabled = false;
+export function createPriceFlags({ table, supabase, getBuffer, sqlHint, priceField = 'unit_price', codeField = 'product_code', onToggle = null }) {
+    let enabled = !table;
 
     // Kolonlar var mı? Bir kez yoklanır. Başlık ve alt toplam hücresi BİRLİKTE
     // gizlenir; yalnız biri gizlenirse table-layout:fixed tabloda hayalet bir
     // sütun kalır.
     async function probe() {
+        if (!table) return true;
         const { error } = await supabase.from(table).select('is_free, cn_adjusted').limit(1);
         enabled = !error;
         if (!enabled) {
@@ -74,12 +79,12 @@ export function createPriceFlags({ table, supabase, getBuffer, sqlHint }) {
     // işaretsiz satırlarda sağda ~59px ölü alan kalıyordu.
     // Referans satır yoksa hiç üretilmez — liste fiyatı bu ekranda tutulmuyor.
     function discountPct(item) {
-        const price = parseFloat(item.unit_price) || 0;
-        if (price <= 0 || !item.product_code) return '';
+        const price = parseFloat(item[priceField]) || 0;
+        if (price <= 0 || !item[codeField]) return '';
         const ref = getBuffer().reduce((max, o) => {
-            if (o === item || o.product_code !== item.product_code) return max;
+            if (o === item || o[codeField] !== item[codeField]) return max;
             if (o.is_free || o.cn_adjusted) return max;
-            return Math.max(max, parseFloat(o.unit_price) || 0);
+            return Math.max(max, parseFloat(o[priceField]) || 0);
         }, 0);
         if (ref <= price) return '';
         const pct = (1 - price / ref) * 100;
@@ -130,6 +135,7 @@ export function createPriceFlags({ table, supabase, getBuffer, sqlHint }) {
             if (!item) return;
             item[el.dataset.flag] = !item[el.dataset.flag];
             refresh(tbody);
+            if (onToggle) onToggle(item, el.dataset.flag);
         };
         tbody.addEventListener('click', e => {
             const chip = e.target.closest('.flag-chip');

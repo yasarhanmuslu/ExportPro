@@ -63,6 +63,23 @@ export const LABELS = {
         notesTitle: 'GENERAL NOTES:',
         terms: { origin: 'ORIGIN OF THE GOODS', delivery: 'DELIVERY TERMS', hs_code: 'HS CODE', goods: 'DESCRIPTION OF GOODS' },
         page: (i, n) => `Page ${i} / ${n}`,
+        fileWordProforma: 'Proforma Inv.',
+        // Proforma (PAFFONI 2026-05 v.3 şablonu)
+        pf: {
+            cols: { qty: 'QUANTITY', pallets: 'PALLETS', net: 'NET PRICE', amount: 'AMOUNT', list: 'LIST PRICE', discount: 'DISCOUNT %' },
+            pcs: 'pcs.',
+            total: 'TOTAL',
+            costs: { freight: 'Freight', insurance: 'Insurance', other_costs: 'Other Costs', other_discounts: 'Other Discounts' },
+            totalQty: 'TOTAL QTY', totalPallet: 'TOTAL PALLET', netWeight: 'NET WEIGHT', grossWeight: 'GROSS WEIGHT', transport: 'TRANSPORT MODE',
+            unitPcs: 'Pcs.', unitPallets: 'Pallets', unitKgs: 'Kgs.',
+            bank: { code: 'CODE', company: 'COMPANY NAME', bank: 'BANK NAME', branch: 'BRANCH', currency: 'CURRENCY', account: 'ACCOUNT NO', iban: 'IBAN', swift: 'SWIFT' },
+            payment: 'PAYMENT TERMS',
+            legal: 'LEGAL NOTICEMENTS',
+            special: 'SPECIAL INSTRUCTIONS',
+            sellerInfo: 'SELLER INFORMATION',
+            buyerConfirm: 'BUYER CONFIRMATION',
+            signHere: 'PLS SIGN & STAMP HERE',
+        },
     },
     tr: {
         titles: { proforma: 'PROFORMA FATURA', offer: 'FİYAT TEKLİFİ' },
@@ -90,6 +107,22 @@ export const LABELS = {
         notesTitle: 'GENEL NOTLAR:',
         terms: { origin: 'MALIN MENŞEİ', delivery: 'TESLİM ŞEKLİ', hs_code: 'GTİP', goods: 'MALIN TANIMI' },
         page: (i, n) => `Sayfa ${i} / ${n}`,
+        fileWordProforma: 'Proforma Fatura',
+        pf: {
+            cols: { qty: 'MİKTAR', pallets: 'PALET', net: 'NET FİYAT', amount: 'TUTAR', list: 'LİSTE FİYATI', discount: 'İSKONTO %' },
+            pcs: 'adet',
+            total: 'TOPLAM',
+            costs: { freight: 'Navlun', insurance: 'Sigorta', other_costs: 'Diğer Masraflar', other_discounts: 'Diğer İndirimler' },
+            totalQty: 'TOPLAM MİKTAR', totalPallet: 'TOPLAM PALET', netWeight: 'NET AĞIRLIK', grossWeight: 'BRÜT AĞIRLIK', transport: 'TAŞIMA ŞEKLİ',
+            unitPcs: 'Adet', unitPallets: 'Palet', unitKgs: 'Kg.',
+            bank: { code: 'KOD', company: 'FİRMA ADI', bank: 'BANKA ADI', branch: 'ŞUBE', currency: 'PARA BİRİMİ', account: 'HESAP NO', iban: 'IBAN', swift: 'SWIFT' },
+            payment: 'ÖDEME KOŞULLARI',
+            legal: 'YASAL BİLDİRİMLER',
+            special: 'ÖZEL TALİMATLAR',
+            sellerInfo: 'SATICI BİLGİLERİ',
+            buyerConfirm: 'ALICI ONAYI',
+            signHere: 'LÜTFEN İMZALAYIP KAŞELEYİNİZ',
+        },
     },
 };
 
@@ -113,6 +146,14 @@ export const DEFAULT_TERMS = {
         goods:    'CERAMIC SANITARY WARE\nTHE GOODS ARE OF FIRST QUALITY',
         payment:  '100% T/T Payment by bank\n30% Prepayment when the order is confirmed\n70% Before Shipment',
         notes:    'Pallets are stackable\nAll Prices are Exworks delivery based\nPacking is carton boxed and palletized\nCarton boxes are "IDEVIT" printed and custom stickers on boxes',
+        // Yalnızca proformada kullanılanlar
+        legal:    'HEREBY WE CONFIRM THAT ALL INFORMATION CONTAINED IN THE PROFORMA IS TRUE AND CORRECT.\n'
+                + 'ANY DISPUTE REPUDIATION OF THE GOODS OR ANY OTHER REASON MUST BE NOTIFIED TO IDEVIT SERAMIK SAN. VE TIC. A.S. IN 7 WORKING DAYS AFTER THE GOODS HAVE BEEN RECEIVED.\n'
+                + 'THE GOODS DELIVERED SHALL REMAIN PROPERTY OF IDEVIT SERAMIK SAN. VE TIC. A.S. UNTIL THE PROFORMA AMOUNT HAS BEEN FULLY PAID.\n'
+                + 'ANY CHANGES IN SHIPPING COST OR INSURANCE RATES ARE FOR BUYER ACCOUNT.\n'
+                + 'WE WOULD LIKE TO INFORM YOU THAT, UNLESS WE HAVE CONFIRMED WE CAN NOT START FOR THE PREPARATION OF YOUR ORDER.',
+        seller_name:  'YAŞARHAN MUSLU',
+        seller_title: 'EXPORT SALES & MARKETING AREA MANAGER',
     },
     tr: {
         origin:   'TÜRKİYE',
@@ -121,8 +162,91 @@ export const DEFAULT_TERMS = {
         goods:    'SERAMİK VİTRİFİYE ÜRÜNLER\nÜRÜNLER BİRİNCİ KALİTEDİR',
         payment:  '%100 Banka havalesi (T/T)\nSipariş onayında %30 peşin\nSevkiyat öncesi %70',
         notes:    'Paletler istiflenebilir\nTüm fiyatlar Ex-Works teslim esaslıdır\nAmbalaj kolili ve paletlidir\nKolilerde "IDEVIT" baskısı ve özel etiket bulunur',
+        legal:    'BU PROFORMADAKİ TÜM BİLGİLERİN DOĞRU VE EKSİKSİZ OLDUĞUNU BEYAN EDERİZ.\n'
+                + 'MALLARA İLİŞKİN HER TÜRLÜ İTİRAZ VEYA RET, MALLARIN TESLİM ALINMASINDAN İTİBAREN 7 İŞ GÜNÜ İÇİNDE IDEVIT SERAMİK SAN. VE TİC. A.Ş.\'YE BİLDİRİLMELİDİR.\n'
+                + 'TESLİM EDİLEN MALLAR, PROFORMA BEDELİ TAMAMEN ÖDENENE KADAR IDEVIT SERAMİK SAN. VE TİC. A.Ş.\'NİN MÜLKİYETİNDE KALIR.\n'
+                + 'NAVLUN VEYA SİGORTA BEDELLERİNDEKİ DEĞİŞİKLİKLER ALICIYA AİTTİR.\n'
+                + 'ONAYINIZ OLMADAN SİPARİŞİNİZİN HAZIRLIĞINA BAŞLAYAMAYACAĞIMIZI BİLGİNİZE SUNARIZ.',
+        seller_name:  'YAŞARHAN MUSLU',
+        seller_title: 'İHRACAT SATIŞ VE PAZARLAMA BÖLGE MÜDÜRÜ',
     },
 };
+
+// Excel şablonundaki (D397) taşıma şekli listesi.
+export const TRANSPORT_MODES = ['TRUCK', 'CONTAINER', '20" DC CONTAINER', '40" DC CONTAINER', '40" HC CONTAINER', 'AIR', 'TRAIN'];
+
+// "Teklif Amacı" (PI NO yanındaki sarı not) için hazır öneriler; geçmiş tekliflerde
+// yazılanlar da listeye eklenir.
+export function headerNotePresets(year = new Date().getFullYear()) {
+    return [`UNICERA ${year} PRICE OFFER`, 'VISIT OFFER', `${year} PRICE OFFER`, 'SPECIAL PRICE OFFER'];
+}
+
+// ── Proforma hesapları ───────────────────────────────────────────
+// Palet = adet / palet başı adet (Excel: =J/W). Küsurat kalır (karışık palet).
+export function itemPallets(it) {
+    const q = Number(it?.qty), per = Number(it?.pallet_qty);
+    return isFinite(q) && q > 0 && isFinite(per) && per > 0 ? q / per : null;
+}
+export function itemAmount(it) {
+    const q = Number(it?.qty), n = Number(it?.net_price);
+    return isFinite(q) && isFinite(n) && it?.net_price !== null && it?.net_price !== '' ? Math.round(q * n * 100) / 100 : 0;
+}
+// Brüt ağırlığı ürün kartında olmayan kalem için tahmin: net + %10. 09.12.2026 patron:
+// "genelde net ile brüt arasında yaklaşık %10 fark var" — geçmiş proformalardaki
+// 12.701 satırın medyanı da 1,12. Ürün kartına YAZILMAZ, yalnızca hesapta kullanılır.
+export const GROSS_ESTIMATE_RATIO = 1.10;
+// Kalemin birim brüt kg'ı: ürün kartındaki değer, yoksa net + %10 (estimated: true).
+export function itemGrossKg(it) {
+    const g = Number(it?.gross_kg), n = Number(it?.net_kg);
+    if (g > 0) return { kg: g, estimated: false };
+    if (n > 0) return { kg: Math.round(n * GROSS_ESTIMATE_RATIO * 100) / 100, estimated: true };
+    return { kg: null, estimated: false };
+}
+
+export function proformaTotals(offer) {
+    const items = offer.items || [];
+    const pf = offer.proforma || {};
+    const c = pf.costs || {};
+    const num = v => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : 0);
+    let qty = 0, pallets = 0, amount = 0, net = 0, gross = 0, missingKg = 0, missingGrossKg = 0, estGrossKg = 0, missingPallet = 0;
+    items.forEach(it => {
+        const q = num(it.qty);
+        qty += q;
+        const p = itemPallets(it);
+        if (p != null) pallets += p; else if (q > 0) missingPallet++;
+        amount += itemAmount(it);
+        if (q > 0) {
+            if (Number(it.net_kg) > 0) net += q * Number(it.net_kg); else missingKg++;
+            const g = itemGrossKg(it);
+            if (g.kg != null) { gross += q * g.kg; if (g.estimated) estGrossKg++; } else missingGrossKg++;
+        }
+    });
+    amount = Math.round(amount * 100) / 100;
+    const extra = num(c.freight) + num(c.insurance) + num(c.other_costs) - num(c.other_discounts);
+    const lg = pf.logistics || {};
+    const has = v => v != null && v !== '';
+    // Elle yazılan değer varsa o kalemlerin eksikliği önemsizdir.
+    if (has(lg.net_override)) missingKg = 0;
+    if (has(lg.gross_override)) { missingGrossKg = 0; estGrossKg = 0; }
+    return {
+        qty, pallets: Math.round(pallets * 100) / 100, amount,
+        grand: Math.round((amount + extra) * 100) / 100,
+        net: lg.net_override != null && lg.net_override !== '' ? Number(lg.net_override) : Math.round(net * 100) / 100,
+        gross: lg.gross_override != null && lg.gross_override !== '' ? Number(lg.gross_override) : Math.round(gross * 100) / 100,
+        missingKg, missingGrossKg, estGrossKg, missingPallet,
+    };
+}
+
+export function formatNumber(v, digits = 2) {
+    const n = Number(v);
+    if (!isFinite(n)) return '';
+    return n.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+// Toplam palet: tam sayıysa "53", değilse "52,75" (şablondaki gibi)
+export function formatPalletTotal(v) {
+    const n = Number(v) || 0;
+    return Number.isInteger(Math.round(n * 100) / 100) ? String(Math.round(n)) : formatNumber(n, 2);
+}
 
 // ── Ürün kartı → teklif hücresi çevirileri ───────────────────────
 const TURU_EN = {
@@ -206,6 +330,9 @@ export function itemFromProduct(p, lang) {
         colour:      lang === 'tr' ? renk : (RENK_EN[renk] || asciiFold(renk)),
         hole:        holeText(p, lang),
         pallet_qty:  p.palet_adedi ?? null,
+        // Proforma ağırlık hesabı için birim ağırlıklar (ürün kartından; çıktıda görünmez)
+        net_kg:      p.agirlik_net ?? null,
+        gross_kg:    p.agirlik_brut ?? null,
     };
 }
 
@@ -224,11 +351,15 @@ export function formatDate(iso) {
 }
 
 // "DIDA Price Offer (€) 29.07.2026 v.2" — kullanıcının mevcut dosya adı düzeni.
+// Proforma: "PAFFONI 2026-05 Proforma Inv. 11.11.2026 v.3"
 export function offerFileBase(offer) {
     const L = LABELS[offer.language] || LABELS.en;
     const who = (offer.short_name || offer.buyer?.company || 'Offer').trim();
     const sym = CURRENCY_SYMBOL[offer.currency] || offer.currency;
     const date = formatDate(offer.revision > 1 && offer.revision_date ? offer.revision_date : offer.offer_date);
     const rev = offer.revision > 1 ? ` v.${offer.revision}` : '';
-    return `${who} ${L.fileWord} (${sym}) ${date}${rev}`.replace(/[\\/:*?"<>|]+/g, '-');
+    const base = offer.doc_type === 'proforma'
+        ? `${who} ${offer.offer_no || ''} ${L.fileWordProforma} ${date}${rev}`
+        : `${who} ${L.fileWord} (${sym}) ${date}${rev}`;
+    return base.replace(/\s+/g, ' ').replace(/[\\/:*?"<>|]+/g, '-');
 }

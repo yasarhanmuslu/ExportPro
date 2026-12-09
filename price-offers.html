@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <script>/* Flash önle */ (function(){var t=localStorage.getItem('ep-theme')||'light';document.documentElement.classList.add(t==='dark'?'dark':'light');})();</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fiyat Teklifi — Export Suite</title>
+    <title>Fiyat Teklifi &amp; Proforma — Export Suite</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.43.4/dist/umd/supabase.js"></script>
     <link rel="stylesheet" href="./src/assets/css/theme.css">
     <script src="https://cdn.tailwindcss.com"></script>
@@ -172,6 +172,46 @@
         .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: #B26B33; display: none; }
         .dirty .dirty-dot { display: inline-block; }
 
+        /* Belge türü: proforma alanları yalnız proformada, teklif alanları yalnız teklifte */
+        .is-offer .pf-only, .is-proforma .offer-only { display: none !important; }
+        .doc-tabs { display: inline-flex; border: 1px solid var(--po-border); border-radius: 8px; overflow: hidden; height: 38px; }
+        .doc-tabs button {
+            padding: 0 16px; font-size: 12px; font-weight: 700; border: none; cursor: pointer; white-space: nowrap;
+            background: var(--surface, #fff); color: var(--po-ink-3); font-family: Verdana, Geneva, sans-serif;
+            display: inline-flex; align-items: center; gap: 7px;
+        }
+        .doc-tabs button.active { background: var(--po-accent); color: #fff; }
+        .doc-tabs .cnt { font-size: 10px; opacity: .8; }
+        .po-pill-pf { background: #E3ECF7; color: #1F4E79; }
+
+        /* Fiyat notu (Bedelsiz / CN) — Siparişler/Teklifler ile aynı görünüm; davranış src/utils/priceFlags.js */
+        .flag-cell { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }
+        .flag-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 6px; border-radius:10px;
+                     border:1px solid #E4DDCE; background:#fff; color:#968B7A; font-size:9.5px; font-weight:700;
+                     cursor:pointer; user-select:none; white-space:nowrap; }
+        .flag-chip:hover { border-color:#D6D2C9; background:#F6F3EC; }
+        .flag-chip i { font-size:9px; }
+        .flag-chip.on-free { border-color:#2D4A3E; background:#E8F0EA; color:#2D4A3E; }
+        .flag-chip.on-cn   { border-color:#B26B33; background:#FDF6E7; color:#8A4F20; }
+        .price-note { font-size: 10px; color: #8A4F20; margin-top: 3px; line-height: 1.3; }
+        .ro-cell { padding-top: 8px; font-size: 11.5px; font-weight: 700; text-align: right; white-space: nowrap; }
+        .pf-totals { display: flex; gap: 18px; flex-wrap: wrap; justify-content: flex-end; padding: 10px 4px 0; font-size: 12px; color: var(--po-ink-2); }
+        .pf-totals b { color: var(--po-ink); }
+        .pf-warn { font-size: 11px; color: #8A4F20; }
+        .pf-est { font-size: 11px; color: var(--ink-3); cursor: help; }
+        .bank-preview { font-size: 11.5px; line-height: 1.55; color: var(--po-ink-2); background: var(--po-surface); border: 1px solid var(--po-border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+        .bank-preview b { color: var(--po-ink); }
+
+        /* Müşterinin ürünleri penceresi */
+        .cp-modal { max-width: 980px !important; padding: 20px 22px; }
+        .cp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .cp-table th { text-align: left; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--po-ink-3); padding: 6px 8px; border-bottom: 1px solid var(--po-border); position: sticky; top: 0; background: var(--po-surface); }
+        .cp-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-soft, #F0EDE4); vertical-align: middle; }
+        .cp-table tr.sel td { background: #EEF4EF; }
+        .cp-table input[type=number] { width: 84px; height: 30px; text-align: right; border: 1px solid var(--po-border) !important; border-radius: 5px !important; padding: 0 6px !important; background: var(--surface,#fff) !important; }
+        .cp-table .thumb { width: 46px; height: 36px; }
+        .cp-scroll { max-height: 56vh; overflow: auto; border: 1px solid var(--po-border); border-radius: 8px; }
+
         @media (max-width: 900px) {
             .po-grid-2 { grid-template-columns: 1fr; }
             .po-span-2, .po-grid > [style*="span 2"] { grid-column: auto !important; }
@@ -190,17 +230,21 @@
             <header class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 pb-5" style="border-bottom:1px solid var(--po-border);">
                 <div>
                     <h2 class="page-title text-2xl font-bold">
-                        <i class="fa-solid fa-file-invoice-dollar" style="color:var(--po-accent);"></i> Fiyat Teklifi
+                        <i class="fa-solid fa-file-invoice-dollar" style="color:var(--po-accent);"></i> Fiyat Teklifi &amp; Proforma
                         <span title="Geliştirme sürüyor — proforma şablonu henüz bitmedi" style="font-size:11px;font-weight:600;vertical-align:middle;background:var(--warn-soft,#FBF1DC);color:var(--warn,#A86A00);padding:2px 9px;border-radius:999px;margin-left:6px;">Taslak</span>
                     </h2>
-                    <p class="text-sm mt-1" style="color:var(--po-ink-2);">Ziyaret ve fuar sonrası gönderilen sade fiyat teklifleri — PDF ve Excel olarak indirilir.</p>
+                    <p class="text-sm mt-1" style="color:var(--po-ink-2);">Ziyaret ve fuar sonrası sade fiyat teklifleri ve sipariş proformaları — PDF ve Excel olarak indirilir.</p>
                 </div>
                 <button type="button" id="btn-new" class="po-btn po-btn-primary" data-requires-edit>
-                    <i class="fa-solid fa-plus"></i> Yeni Teklif
+                    <i class="fa-solid fa-plus"></i> <span id="btn-new-label">Yeni Teklif</span>
                 </button>
             </header>
 
             <div class="flex items-center gap-3 mb-4 flex-wrap">
+                <div class="doc-tabs" id="doc-tabs">
+                    <button type="button" data-doc="offer" class="active"><i class="fa-solid fa-tags"></i> Teklifler <span class="cnt" id="cnt-offer"></span></button>
+                    <button type="button" data-doc="proforma"><i class="fa-solid fa-file-invoice"></i> Proformalar <span class="cnt" id="cnt-proforma"></span></button>
+                </div>
                 <div class="search-wrap">
                     <i class="fa-solid fa-magnifying-glass search-icon"></i>
                     <input type="text" id="list-search" class="po-input search-box" placeholder="Firma, teklif no veya ürün kodu ara…">
@@ -226,7 +270,7 @@
 
             <!-- Teklif bilgileri -->
             <div class="po-card">
-                <div class="po-card-title"><i class="fa-solid fa-file-lines"></i> Teklif Bilgileri</div>
+                <div class="po-card-title"><i class="fa-solid fa-file-lines"></i> <span id="lbl-info-card">Teklif Bilgileri</span></div>
                 <div class="po-grid">
                     <div class="po-field">
                         <label>Dil</label>
@@ -235,7 +279,7 @@
                             <button type="button" data-lang="tr">TÜRKÇE</button>
                         </div>
                     </div>
-                    <div class="po-field" style="grid-column: span 2;">
+                    <div class="po-field offer-only" style="grid-column: span 2;">
                         <label>Başlık</label>
                         <div class="lang-toggle" id="f-title-kind">
                             <button type="button" data-v="proforma" title="Proforma Invoice / Proforma Fatura">PROFORMA</button>
@@ -251,11 +295,11 @@
                         </div>
                     </div>
                     <div class="po-field">
-                        <label for="f-offer-no">Teklif No <span id="f-rev-badge" class="po-pill po-pill-rev" style="margin-left:4px;"></span></label>
+                        <label for="f-offer-no"><span id="lbl-no">Teklif No</span> <span id="f-rev-badge" class="po-pill po-pill-rev" style="margin-left:4px;"></span></label>
                         <input type="text" id="f-offer-no">
                     </div>
                     <div class="po-field">
-                        <label for="f-date">Teklif Tarihi</label>
+                        <label for="f-date" id="lbl-date">Teklif Tarihi</label>
                         <input type="date" id="f-date">
                     </div>
                     <div class="po-field" id="wrap-rev-date">
@@ -271,8 +315,9 @@
                         <input type="text" id="f-price-list">
                     </div>
                     <div class="po-field" style="grid-column: span 2;">
-                        <label for="o-header-note">Sarı Not <span style="text-transform:none;letter-spacing:0;font-weight:400;">(PI NO yanında)</span></label>
-                        <input type="text" id="o-header-note" placeholder="ör. UNICERA 2026 PRICE OFFER">
+                        <label for="o-header-note">Teklif Amacı <span style="text-transform:none;letter-spacing:0;font-weight:400;">(PI NO yanında sarı not)</span></label>
+                        <input type="text" id="o-header-note" list="header-note-options" placeholder="Seçin ya da yazın — ör. UNICERA 2026 PRICE OFFER, VISIT OFFER" autocomplete="off">
+                        <datalist id="header-note-options"></datalist>
                     </div>
                 </div>
             </div>
@@ -320,7 +365,7 @@
                     <span class="text-xs" style="color:var(--po-ink-3);font-weight:700;">ÇIKTIDA GÖSTER:</span>
                     <label class="check-inline" title="Ürün hücresinde kodun altında"><input type="checkbox" id="o-type"> Ürün Türü</label>
                     <label class="check-inline" title="Ürün hücresinde kodun altında"><input type="checkbox" id="o-serie"> Seri</label>
-                    <label class="check-inline"><input type="checkbox" id="o-qty"> Miktar (1 pcs.)</label>
+                    <label class="check-inline offer-only"><input type="checkbox" id="o-qty"> Miktar (1 pcs.)</label>
                 </div>
                 <div class="desc-toolbar" id="desc-toolbar"></div>
                 <div class="items-wrap">
@@ -335,21 +380,62 @@
                                 <th>Tanım</th>
                                 <th style="width:95px;">Renk</th>
                                 <th style="width:125px;">Fonksiyon</th>
-                                <th style="width:62px;">Palet Ad.</th>
+                                <th style="width:62px;" title="Palet başı adet (ürün kartından)">Palet Ad.</th>
+                                <th style="width:70px;" class="pf-only">Miktar</th>
+                                <th style="width:58px;" class="pf-only" title="Miktar ÷ palet başı adet">Palet</th>
                                 <th style="width:82px;" id="th-list">Liste</th>
                                 <th style="width:62px;">İsk. %</th>
                                 <th style="width:92px;">Net Fiyat</th>
+                                <th style="width:96px;" class="pf-only">Tutar</th>
+                                <th style="width:96px;" class="pf-only">Fiyat Notu</th>
                                 <th style="width:36px;"></th>
                             </tr>
                         </thead>
                         <tbody id="items-body"></tbody>
                     </table>
                 </div>
+                <div class="pf-only pf-totals" id="pf-totals"></div>
                 <div class="flex gap-2 mt-3 flex-wrap">
+                    <button type="button" id="btn-client-products" class="po-btn po-btn-sm pf-only" title="Seçili müşterinin Müşteri Sabit Fiyatlar kartındaki ürünler"><i class="fa-solid fa-list-check"></i> <span id="lbl-client-products">Müşterinin Ürünleri</span></button>
                     <button type="button" id="btn-add-row" class="po-btn po-btn-sm"><i class="fa-solid fa-plus"></i> Ürün Ekle</button>
                     <button type="button" id="btn-paste-codes" class="po-btn po-btn-sm"><i class="fa-solid fa-paste"></i> Kodları Yapıştır</button>
                 </div>
-                <p class="muted" style="margin-top:8px;">Liste fiyatı ve iskonto yalnızca hesap içindir; çıktıda sadece <strong>Net Fiyat</strong> görünür. Hücrelerdeki değişiklikler yalnızca bu teklifi etkiler, ürün kartı değişmez.</p>
+                <p class="muted" style="margin-top:8px;">Liste fiyatı ve iskonto yalnızca hesap içindir; PDF'te sadece <strong>Net Fiyat</strong> görünür<span class="pf-only">, Excel'de gizli sütun olarak durur. <strong>Bedelsiz / CN Fiyatı</strong> işaretleri hiçbir çıktıda görünmez</span>. Hücrelerdeki değişiklikler yalnızca bu belgeyi etkiler; ürün kartı ve Müşteri Sabit Fiyatlar değişmez.</p>
+            </div>
+
+            <!-- Proforma: masraflar, lojistik, banka -->
+            <div class="po-card pf-only">
+                <div class="po-card-title"><i class="fa-solid fa-truck-ramp-box"></i> Masraflar, Lojistik ve Banka</div>
+                <div class="po-grid-2">
+                    <div>
+                        <div class="po-grid-2" style="margin-bottom:12px;">
+                            <div class="po-field"><label for="pf-freight">Navlun (Freight)</label><input type="text" id="pf-freight" class="num" placeholder="0,00"></div>
+                            <div class="po-field"><label for="pf-insurance">Sigorta (Insurance)</label><input type="text" id="pf-insurance" placeholder="0,00"></div>
+                            <div class="po-field"><label for="pf-other_costs">Diğer Masraflar</label><input type="text" id="pf-other_costs" placeholder="0,00"></div>
+                            <div class="po-field"><label for="pf-other_discounts">Diğer İndirimler</label><input type="text" id="pf-other_discounts" placeholder="0,00"></div>
+                        </div>
+                        <div class="po-grid-2" style="margin-bottom:12px;">
+                            <div class="po-field"><label for="pf-transport">Taşıma Şekli</label><select id="pf-transport"></select></div>
+                            <div class="po-field"><label for="pf-pallet_dims">Palet Ölçüsü</label><input type="text" id="pf-pallet_dims" placeholder="ör. 100x120x125"></div>
+                            <div class="po-field po-span-2"><label for="pf-pallet_note">Palet Notu</label><input type="text" id="pf-pallet_note" placeholder="ör. Pallets Are Stackable"></div>
+                            <div class="po-field"><label for="pf-net_override">Net Ağırlık (kg)</label><input type="text" id="pf-net_override"></div>
+                            <div class="po-field"><label for="pf-gross_override">Brüt Ağırlık (kg)</label><input type="text" id="pf-gross_override"></div>
+                        </div>
+                        <div class="muted" id="pf-weight-hint">Ağırlıklar ürün kartındaki birim ağırlıklardan hesaplanır; kutuya yazarsanız hesaplanan değerin yerine o kullanılır.</div>
+                    </div>
+                    <div>
+                        <div class="po-field">
+                            <label for="pf-bank">Banka Hesabı</label>
+                            <select id="pf-bank"></select>
+                        </div>
+                        <label class="check-inline" style="margin-top:6px;"><input type="checkbox" id="pf-bank-all"> Tüm para birimlerini göster</label>
+                        <div class="bank-preview" id="pf-bank-preview"></div>
+                        <div class="po-grid-2" style="margin-top:12px;">
+                            <div class="po-field"><label for="t-seller_name">Satıcı (Seller Information)</label><input type="text" id="t-seller_name"></div>
+                            <div class="po-field"><label for="t-seller_title">Ünvan</label><input type="text" id="t-seller_title"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- Alt bilgiler -->
@@ -368,10 +454,12 @@
                         </div>
                         <div class="po-field" style="margin-bottom:12px;"><label for="t-goods" data-term-label="goods">Description of Goods</label><textarea id="t-goods" rows="2"></textarea></div>
                         <div class="po-field"><label for="t-notes" id="lbl-notes">General Notes</label><textarea id="t-notes" rows="5"></textarea></div>
+                        <div class="po-field pf-only" style="margin-top:12px;"><label for="t-legal" id="lbl-legal">Legal Noticements</label><textarea id="t-legal" rows="6"></textarea>
+                            <div class="muted">Son satır çıktıda sarı vurgulu basılır (şablondaki gibi).</div></div>
                     </div>
                     <div>
                         <div class="po-field" style="margin-bottom:12px;"><label for="t-payment" id="lbl-payment">Payment Terms</label><textarea id="t-payment" rows="4"></textarea></div>
-                        <div class="po-field" style="margin-bottom:12px;">
+                        <div class="po-field offer-only" style="margin-bottom:12px;">
                             <label>İmza</label>
                             <label class="check-inline"><input type="checkbox" id="o-card"> Kartvizit görselini ekle</label>
                         </div>
